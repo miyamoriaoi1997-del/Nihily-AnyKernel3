@@ -969,6 +969,9 @@ jobs:
               fi
             fi
           fi
+          if [[ "$GITHUB_REF_NAME" = Nihilys6.12.96 ]]; then
+            git -C susfs4ksu checkout --detach 6fad341f99050199f34c523ab0605e0a6395f0e6
+          fi
           echo "SUSFS 实际提交: $(git -C susfs4ksu rev-parse HEAD)"
           SUSFS_LATEST_COMMIT_DATE=$(git -C susfs4ksu log -1 --date=format:'%Y-%m-%d %H:%M:%S %z' --format='%cd')
           echo "SUSFS_LATEST_COMMIT_DATE=$SUSFS_LATEST_COMMIT_DATE" >> "$GITHUB_ENV"
