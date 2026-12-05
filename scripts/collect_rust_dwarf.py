@@ -37,9 +37,23 @@ def collect(kernel, dest, report):
         report['cache_candidates'].append({'root':str(root),'image_matches':same_image,'missing':missing})
         if same_image and not missing:
             matches.append(root)
-    if len(matches) != 1:
-        raise ValueError(f'Expected exactly one complete Image-matched Kbuild tree, found {len(matches)}')
-    root = matches[0]
+    if not matches:
+        raise ValueError('No complete Image-matched Kbuild tree')
+    # last_build can point at the same tree through a second path. Separate
+    # physical copies are interchangeable only if all four retained inputs agree.
+    sources = {}
+    for candidate in matches:
+        sources.setdefault(candidate.resolve(strict=True), []).append(str(candidate))
+    fingerprints = {}
+    for source, aliases in sources.items():
+        digests = {name: sha(source/name) for name in FILES}
+        report.setdefault('matched_inputs', []).append({
+            'resolved': str(source), 'aliases': aliases, 'sha256': digests,
+        })
+        fingerprints.setdefault(tuple(digests.values()), []).append(source)
+    if len(fingerprints) != 1:
+        raise ValueError('Conflicting retained inputs in Image-matched Kbuild trees')
+    root = min(next(iter(fingerprints.values())))
     report['source_root'] = str(root)
     report['inputs'] = {}
     for name in FILES:
