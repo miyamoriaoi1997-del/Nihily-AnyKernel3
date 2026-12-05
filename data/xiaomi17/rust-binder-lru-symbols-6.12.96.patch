@@ -1,0 +1,20 @@
+Subject: [PATCH] gki: keep list_lru_{count,walk}_node in xiaomi symbol list for stock rust_binder.ko
+
+mm/list_lru.c already exports list_lru_count_node and list_lru_walk_node via
+EXPORT_SYMBOL_GPL(), and all underlying list_lru structs match stock 6.12.69.
+Keep both symbols across trim_nonlisted_kmi so stock system_dlkm rust_binder.ko
+resolves cleanly with zero missing providers.
+
+---
+diff --git a/gki/aarch64/symbols/xiaomi b/gki/aarch64/symbols/xiaomi
+--- a/gki/aarch64/symbols/xiaomi
++++ b/gki/aarch64/symbols/xiaomi
+@@ -678,4 +678,8 @@ __tracepoint_android_vh_folio_start_writeback
+ 
+ # required by mi-power.ko
+ __traceiter_android_vh_try_to_freeze_abort
+ __tracepoint_android_vh_try_to_freeze_abort
++
++# required by stock rust_binder.ko
++list_lru_count_node
++list_lru_walk_node

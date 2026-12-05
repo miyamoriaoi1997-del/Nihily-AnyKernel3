@@ -1,0 +1,27 @@
+Subject: [PATCH] block: add compiler barrier before clearing current->plug in blk_finish_plug
+
+Backport the upstream Linux 6.12 LTS fix for the Clang instruction reordering
+race in blk_finish_plug(). Without a compiler barrier between __blk_flush_plug()
+(which clears PF_BLOCK_TS) and `current->plug = NULL`, Clang can emit the store
+to `current->plug` before clearing `PF_BLOCK_TS`. If an interrupt preempts the
+task in that one-instruction window, finish_task_switch() ->
+blk_plug_invalidate_ts() observes PF_BLOCK_TS set with current->plug == NULL
+and dereferences NULL->cur_ktime (offset 0x20) inside __schedule().
+
+---
+diff --git a/block/blk-core.c b/block/blk-core.c
+--- a/block/blk-core.c
++++ b/block/blk-core.c
+@@ -1279,6 +1279,12 @@ void blk_finish_plug(struct blk_plug *plug)
+ {
+ 	if (plug == current->plug) {
+ 		__blk_flush_plug(plug, false);
++		/*
++		 * blk_plug_invalidate_ts() runs on context switch and expects a
++		 * plug whenever PF_BLOCK_TS is set, so clear the flag (done in
++		 * __blk_flush_plug()) before dropping the plug.
++		 */
++		barrier();
+ 		current->plug = NULL;
+ 	}
+ }
