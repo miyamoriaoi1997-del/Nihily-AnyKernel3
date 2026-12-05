@@ -513,16 +513,28 @@ jobs:
           git apply --whitespace=error "$patch"
           git apply --reverse --check "$patch"
 
-      - name: Restore stock KMI6 VMA reserves
+      - name: Restore stock KMI6 core ABI layouts and exports
         if: github.ref_name == 'Nihilys6.12.120' && inputs.xiaomi17_pinned_manifest
         working-directory: ${{ env.KERNEL_ROOT }}/common
         run: |
           test "$(git rev-parse HEAD)" = 6339582103a28c3dea889354c32b3e7b720a392c
-          patch="$GITHUB_WORKSPACE/data/xiaomi17/vma-kmi6.patch"
-          echo "06297cf1924d31c4e702912dc6d4aa8cc01df1279f31e2f89c8055c92252de97  $patch" | sha256sum -c -
-          git apply --check --whitespace=error "$patch"
-          git apply --whitespace=error "$patch"
-          git apply --reverse --check "$patch"
+          for spec in \
+            "8787eb7412340d5509525bbaad6806393b66506c936354bb2e9ad9caa0c897ed:kmi6-mm-types-6.12.120.patch" \
+            "8f6e24e44660b769e334ae8b432e6fecbaca5f0fd63427b4e5c5c9494c715212:kmi6-fdtable-6.12.120.patch" \
+            "87b154cc0763a679e972085ce00d1885dbd90a2ccf1660201187fdda4285fac8:kmi6-signal-cgroup-6.12.120.patch" \
+            "f76cbcb412ddb87121aa968ca3ff9f899eba1dc42e34e004ea1b0aec61f08d88:kmi6-sched-task-6.12.120.patch" \
+            "26d63a0bdd3958be64446cd16c40c4e91bce3feb800b35c49a0fd270c367748e:kmi6-readahead-6.12.120.patch" \
+            "43785a7ac8b823843c884801bacb7774ca6159fa34664486cab790371277a661:kmi6-v4l2-m2m-6.12.120.patch" \
+            "11d7b5ebd5e82c5434085dda4af649e55dfcce91680c272e2e002b0bbdfd7afe:kmi6-tty-and-lru-exports-6.12.120.patch" \
+          ; do
+            expected="${spec%%:*}"
+            name="${spec#*:}"
+            patch="$GITHUB_WORKSPACE/data/xiaomi17/$name"
+            echo "$expected  $patch" | sha256sum -c -
+            git apply --check --whitespace=error "$patch"
+            git apply --whitespace=error "$patch"
+            git apply --reverse --check "$patch"
+          done
 
       - name: Apply Xiaomi 17 SFI candidate
         if: inputs.xiaomi17_sfi
@@ -2231,7 +2243,7 @@ jobs:
                     bash common/scripts/config --file "$FRAG" --enable NOVA_XIAOMI_BLK_SFI
                   fi
                   if [[ "$GITHUB_REF_NAME" = Nihilys6.12.120 ]]; then
-                    bash common/scripts/config --file "$FRAG" --disable BLK_DEV_THROTTLING || exit 1
+                    bash common/scripts/config --file "$FRAG" --disable BLK_DEV_THROTTLING --disable CGROUP_PIDS --disable THERMAL_DEBUGFS || exit 1
                   fi
                   if [ "${{ inputs.xiaomi17_fast_discard }}" = true ]; then
                     bash common/scripts/config --file "$FRAG" --enable NOVA_UFS_FAST_DISCARD
@@ -2300,7 +2312,9 @@ jobs:
                   [ "${#compilers[@]}" -eq 1 ] || exit 1
                   python3 "$GITHUB_WORKSPACE/scripts/enable-regalloc.py" --sublevel "$opt_sublevel" common "${compilers[0]}" || exit 1
                 fi
-                tools/bazel build --disk_cache=/home/runner/.cache/bazel --config=fast $LTO_FLAG $FRAG_FLAG //common:kernel_aarch64_dist || exit 1
+                SYMTYPES_FLAG=""
+                [[ "$GITHUB_REF_NAME" != Nihilys6.12.120 ]] || SYMTYPES_FLAG="--kbuild_symtypes"
+                tools/bazel build --disk_cache=/home/runner/.cache/bazel --config=fast $LTO_FLAG $FRAG_FLAG $SYMTYPES_FLAG //common:kernel_aarch64_dist || exit 1
                 strings ./bazel-bin/common/kernel_aarch64/Image | grep 'Linux version'
                 if [ "$AB_GROUP" = B-on ]; then
                   SYMVERS=bazel-bin/common/kernel_aarch64/vmlinux.symvers
@@ -2325,7 +2339,9 @@ jobs:
                   common/scripts/extract-ikconfig "$IMAGE" > "$LOG_DIR/standby-effective.config"
                   grep -Fx 'CONFIG_WQ_POWER_EFFICIENT_DEFAULT=y' "$LOG_DIR/standby-effective.config" || exit 1
                   if [[ "$GITHUB_REF_NAME" = Nihilys6.12.120 ]]; then
-                    grep -Fx '# CONFIG_BLK_DEV_THROTTLING is not set' "$LOG_DIR/standby-effective.config" || exit 1
+                    for dis in BLK_DEV_THROTTLING CGROUP_PIDS THERMAL_DEBUGFS; do
+                      grep -Fx "# CONFIG_${dis} is not set" "$LOG_DIR/standby-effective.config" || exit 1
+                    done
                     if grep -Eq '^CONFIG_(KPM|NOMOUNT|MODULE_FORCE_LOAD)=[ym]$' "$LOG_DIR/standby-effective.config"; then
                       echo '::error::KPM, NoMount and forced module loading must stay disabled'
                       exit 1
@@ -2599,6 +2615,12 @@ jobs:
             printf '%s\t%s\n' "$out" "$file" >> "$dest/index.tsv"
           done < "$RUNNER_TEMP/modversion-paths"
           test -s "$dest/index.tsv" || echo 'No retained version intermediates found' > "$dest/index.tsv"
+          sym_list="$RUNNER_TEMP/all-symtypes.list"
+          find "$root" "$KERNEL_ROOT/out" -type f -name '*.symtypes' 2>/dev/null | sort -u > "$sym_list" || true
+          echo "Collected $(wc -l < "$sym_list") .symtypes files"
+          if [ -s "$sym_list" ]; then
+            tar -czf "$dest/all-symtypes.tar.gz" -T "$sym_list" 2>/dev/null || true
+          fi
 
       - name: Upload module version intermediates
         if: github.ref_name == 'Nihilys6.12.120'
