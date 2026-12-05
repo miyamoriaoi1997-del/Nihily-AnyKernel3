@@ -526,6 +526,8 @@ jobs:
             "26d63a0bdd3958be64446cd16c40c4e91bce3feb800b35c49a0fd270c367748e:kmi6-readahead-6.12.120.patch" \
             "43785a7ac8b823843c884801bacb7774ca6159fa34664486cab790371277a661:kmi6-v4l2-m2m-6.12.120.patch" \
             "11d7b5ebd5e82c5434085dda4af649e55dfcce91680c272e2e002b0bbdfd7afe:kmi6-tty-and-lru-exports-6.12.120.patch" \
+            "a57baebd597ef050d5162e0d61b0b8f0f521a8fd78046b8bb1435cabd87b5b98:kmi6-pagewalk-6.12.120.patch" \
+            "5d3a07f48ce2b6e7b5abd0d26f82b9426380ffee6d38ecf752d4a1b402578019:kmi6-irq-percpu-affinity-6.12.120.patch" \
           ; do
             expected="${spec%%:*}"
             name="${spec#*:}"
