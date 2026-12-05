@@ -1,0 +1,16 @@
+--- a/include/linux/mm_types.h
++++ b/include/linux/mm_types.h
+@@ -1086,13 +1086,6 @@
+ #endif /* CONFIG_LRU_GEN_WALKS_MMU */
+ 
+ 		ANDROID_KABI_USE(1, struct task_dma_buf_info *dmabuf_info);
+-		ANDROID_KABI_RESERVE(2);
+-
+-		/* For 'struct ptshare_desc* ptshare_desc' */
+-		ANDROID_BACKPORT_RESERVE(1);
+-
+-		/* For 'atomic_t ptshare_vmas' */
+-		ANDROID_BACKPORT_RESERVE(2);
+ 	} __randomize_layout;
+ 
+ 	/*
