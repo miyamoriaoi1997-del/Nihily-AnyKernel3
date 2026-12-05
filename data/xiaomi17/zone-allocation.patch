@@ -1,0 +1,152 @@
+--- a/drivers/thermal/thermal_core.h
++++ b/drivers/thermal/thermal_core.h
+@@ -141,12 +141,23 @@
+ 	struct delayed_work poll_queue;
+ 	enum thermal_notify_event notify_event;
+ 	u8 state;
++	struct list_head user_thresholds;
++	struct thermal_trip_desc trips[] __counted_by(num_trips);
++};
++
++/* Core-owned allocation; keep the public zone and trailing trips contiguous. */
++struct thermal_zone_allocation {
+ #ifdef CONFIG_THERMAL_DEBUGFS
+ 	struct thermal_debugfs *debugfs;
+ #endif
+-	struct list_head user_thresholds;
+-	struct thermal_trip_desc trips[] __counted_by(num_trips);
+-};
++	struct thermal_zone_device zone;
++};
++
++static inline struct thermal_zone_allocation *tz_allocation(struct thermal_zone_device *tz)
++{
++	return container_of(tz, struct thermal_zone_allocation, zone);
++}
++
+ 
+ /* Initial thermal zone temperature. */
+ #define THERMAL_TEMP_INIT	INT_MIN
+--- a/drivers/thermal/thermal_core.c
++++ b/drivers/thermal/thermal_core.c
+@@ -1404,6 +1404,7 @@
+ {
+ 	const struct thermal_trip *trip = trips;
+ 	struct thermal_cooling_device *cdev;
++	struct thermal_zone_allocation *alloc;
+ 	struct thermal_zone_device *tz;
+ 	struct thermal_trip_desc *td;
+ 	int id;
+@@ -1440,9 +1441,11 @@
+ 	if (!thermal_class)
+ 		return ERR_PTR(-ENODEV);
+ 
+-	tz = kzalloc(struct_size(tz, trips, num_trips), GFP_KERNEL);
+-	if (!tz)
++	alloc = kzalloc(size_add(offsetof(struct thermal_zone_allocation, zone),
++				  struct_size(tz, trips, num_trips)), GFP_KERNEL);
++	if (!alloc)
+ 		return ERR_PTR(-ENOMEM);
++	tz = &alloc->zone;
+ 
+ 	if (tzp) {
+ 		tz->tzp = kmemdup(tzp, sizeof(*tzp), GFP_KERNEL);
+@@ -1567,7 +1570,7 @@
+ free_tzp:
+ 	kfree(tz->tzp);
+ free_tz:
+-	kfree(tz);
++	kfree(tz_allocation(tz));
+ 	return ERR_PTR(result);
+ }
+ EXPORT_SYMBOL_GPL(thermal_zone_device_register_with_trips);
+@@ -1618,8 +1621,6 @@
+ 
+ 	if (!tz)
+ 		return;
+-
+-	thermal_debug_tz_remove(tz);
+ 
+ 	mutex_lock(&thermal_list_lock);
+ 	list_for_each_entry(pos, &thermal_tz_list, node)
+@@ -1644,6 +1645,8 @@
+ 
+ 	mutex_unlock(&thermal_list_lock);
+ 
++	/* Only registered zones have core-owned debug storage. */
++	thermal_debug_tz_remove(tz);
+ 	cancel_delayed_work_sync(&tz->poll_queue);
+ 
+ 	thermal_set_governor(tz, NULL);
+@@ -1661,7 +1664,7 @@
+ 	ida_free(&thermal_tz_ida, tz->id);
+ 
+ 	kfree(tz->tzp);
+-	kfree(tz);
++	kfree(tz_allocation(tz));
+ }
+ EXPORT_SYMBOL_GPL(thermal_zone_device_unregister);
+ 
+--- a/drivers/thermal/thermal_debugfs.c
++++ b/drivers/thermal/thermal_debugfs.c
+@@ -574,7 +574,7 @@
+ void thermal_debug_tz_trip_up(struct thermal_zone_device *tz,
+ 			      const struct thermal_trip *trip)
+ {
+-	struct thermal_debugfs *thermal_dbg = tz->debugfs;
++	struct thermal_debugfs *thermal_dbg = tz_allocation(tz)->debugfs;
+ 	int trip_id = thermal_zone_trip_id(tz, trip);
+ 	ktime_t now = ktime_get();
+ 	struct trip_stats *trip_stats;
+@@ -667,7 +667,7 @@
+ void thermal_debug_tz_trip_down(struct thermal_zone_device *tz,
+ 				const struct thermal_trip *trip)
+ {
+-	struct thermal_debugfs *thermal_dbg = tz->debugfs;
++	struct thermal_debugfs *thermal_dbg = tz_allocation(tz)->debugfs;
+ 	int trip_id = thermal_zone_trip_id(tz, trip);
+ 	ktime_t now = ktime_get();
+ 	struct tz_episode *tze;
+@@ -721,7 +721,7 @@
+ 
+ void thermal_debug_update_trip_stats(struct thermal_zone_device *tz)
+ {
+-	struct thermal_debugfs *thermal_dbg = tz->debugfs;
++	struct thermal_debugfs *thermal_dbg = tz_allocation(tz)->debugfs;
+ 	struct tz_debugfs *tz_dbg;
+ 	struct tz_episode *tze;
+ 	int i;
+@@ -882,7 +882,7 @@
+ 	debugfs_create_file("mitigations", 0400, thermal_dbg->d_top,
+ 			    thermal_dbg, &tze_fops);
+ 
+-	tz->debugfs = thermal_dbg;
++	tz_allocation(tz)->debugfs = thermal_dbg;
+ }
+ 
+ void thermal_debug_tz_remove(struct thermal_zone_device *tz)
+@@ -894,13 +894,13 @@
+ 
+ 	mutex_lock(&tz->lock);
+ 
+-	thermal_dbg = tz->debugfs;
++	thermal_dbg = tz_allocation(tz)->debugfs;
+ 	if (!thermal_dbg) {
+ 		mutex_unlock(&tz->lock);
+ 		return;
+ 	}
+ 
+-	tz->debugfs = NULL;
++	tz_allocation(tz)->debugfs = NULL;
+ 
+ 	mutex_unlock(&tz->lock);
+ 
+@@ -923,7 +923,7 @@
+ 
+ void thermal_debug_tz_resume(struct thermal_zone_device *tz)
+ {
+-	struct thermal_debugfs *thermal_dbg = tz->debugfs;
++	struct thermal_debugfs *thermal_dbg = tz_allocation(tz)->debugfs;
+ 	ktime_t now = ktime_get();
+ 	struct tz_debugfs *tz_dbg;
+ 	struct tz_episode *tze;

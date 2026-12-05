@@ -1,0 +1,16 @@
+--- a/include/linux/thermal.h
++++ b/include/linux/thermal.h
+@@ -139,10 +139,10 @@
+ 	struct list_head thermal_instances;
+ 	struct list_head node;
+ #ifdef CONFIG_THERMAL_DEBUGFS
+-	struct thermal_debugfs *debugfs;
++	ANDROID_KABI_USE(1, struct thermal_debugfs *debugfs);
++#else
++	ANDROID_KABI_RESERVE(1);
+ #endif
+-
+-	ANDROID_KABI_RESERVE(1);
+ };
+ 
+ /* Structure to define Thermal Zone parameters */
