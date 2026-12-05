@@ -1,0 +1,235 @@
+--- a/drivers/irqchip/irq-apple-aic.c
++++ b/drivers/irqchip/irq-apple-aic.c
+@@ -633,7 +633,7 @@
+ 	return 0;
+ }
+ 
+-static int aic_irq_get_fwspec_info(struct irq_fwspec *fwspec, struct irq_fwspec_info *info)
++int aic_irq_get_fwspec_info(struct irq_fwspec *fwspec, struct irq_fwspec_info *info)
+ {
+ 	const struct cpumask *mask;
+ 	u32 intid;
+@@ -762,12 +762,14 @@
+ 	}
+ }
+ 
+-static const struct irq_domain_ops aic_irq_domain_ops = {
++const struct irq_domain_ops aic_irq_domain_ops = {
+ 	.translate		= aic_irq_domain_translate,
+ 	.alloc			= aic_irq_domain_alloc,
+ 	.free			= aic_irq_domain_free,
+-	.get_fwspec_info	= aic_irq_get_fwspec_info,
+-};
++
++};
++
++
+ 
+ /*
+  * IPI irqchip
+--- a/drivers/irqchip/irq-gic-v3.c
++++ b/drivers/irqchip/irq-gic-v3.c
+@@ -1754,7 +1754,7 @@
+ 	return d == gic_data.domain;
+ }
+ 
+-static int gic_irq_get_fwspec_info(struct irq_fwspec *fwspec, struct irq_fwspec_info *info)
++int gic_irq_get_fwspec_info(struct irq_fwspec *fwspec, struct irq_fwspec_info *info)
+ {
+ 	const struct cpumask *mask = NULL;
+ 
+@@ -1800,13 +1800,15 @@
+ 	return 0;
+ }
+ 
+-static const struct irq_domain_ops gic_irq_domain_ops = {
++const struct irq_domain_ops gic_irq_domain_ops = {
+ 	.translate = gic_irq_domain_translate,
+ 	.alloc = gic_irq_domain_alloc,
+ 	.free = gic_irq_domain_free,
+ 	.select = gic_irq_domain_select,
+-	.get_fwspec_info = gic_irq_get_fwspec_info,
++
+ };
++
++
+ 
+ static bool gic_enable_quirk_msm8996(void *data)
+ {
+--- a/include/linux/interrupt.h
++++ b/include/linux/interrupt.h
+@@ -109,7 +109,6 @@
+  * @name:	name of the device
+  * @dev_id:	cookie to identify the device
+  * @percpu_dev_id:	cookie to identify the device
+- * @affinity:	CPUs this irqaction is allowed to run on
+  * @next:	pointer to the next irqaction for shared interrupts
+  * @irq:	interrupt number
+  * @flags:	flags (see IRQF_* above)
+@@ -122,11 +121,8 @@
+  */
+ struct irqaction {
+ 	irq_handler_t		handler;
+-	union {
+-		void		*dev_id;
+-		void __percpu	*percpu_dev_id;
+-	};
+-	const struct cpumask	*affinity;
++	void			*dev_id;
++	void __percpu		*percpu_dev_id;
+ 	struct irqaction	*next;
+ 	irq_handler_t		thread_fn;
+ 	struct task_struct	*thread;
+--- a/include/linux/irqdomain.h
++++ b/include/linux/irqdomain.h
+@@ -109,8 +109,6 @@
+  * @translate: Given @fwspec, decode the hardware irq number (@out_hwirq) and
+  *	       linux irq type value (@out_type). This is a generalised @xlate
+  *	       (over struct irq_fwspec) and is preferred if provided.
+- * @get_fwspec_info: Given @fwspec, report additional firmware-provided
+- *		     information in @info. Optional.
+  * @debug_show: For domains to show specific data for an interrupt in debugfs.
+  *
+  * Functions below are provided by the driver and called whenever a new mapping
+@@ -138,7 +136,7 @@
+ 	void (*deactivate)(struct irq_domain *d, struct irq_data *irq_data);
+ 	int (*translate)(struct irq_domain *d, struct irq_fwspec *fwspec,
+ 			 unsigned long *out_hwirq, unsigned int *out_type);
+-	int (*get_fwspec_info)(struct irq_fwspec *fwspec, struct irq_fwspec_info *info);
++
+ #endif
+ #ifdef CONFIG_GENERIC_IRQ_DEBUGFS
+ 	void (*debug_show)(struct seq_file *m, struct irq_domain *d,
+@@ -682,6 +680,14 @@
+ extern int irq_domain_disconnect_hierarchy(struct irq_domain *domain,
+ 					   unsigned int virq);
+ 
++#ifdef CONFIG_ARM_GIC_V3
++extern const struct irq_domain_ops gic_irq_domain_ops;
++int gic_irq_get_fwspec_info(struct irq_fwspec *fwspec, struct irq_fwspec_info *info);
++#endif
++#ifdef CONFIG_APPLE_AIC
++extern const struct irq_domain_ops aic_irq_domain_ops;
++int aic_irq_get_fwspec_info(struct irq_fwspec *fwspec, struct irq_fwspec_info *info);
++#endif
+ int irq_populate_fwspec_info(struct irq_fwspec *fwspec, struct irq_fwspec_info *info);
+ 
+ static inline bool irq_domain_is_hierarchy(struct irq_domain *domain)
+--- a/kernel/irq/chip.c
++++ b/kernel/irq/chip.c
+@@ -982,7 +982,7 @@
+ 		chip->irq_ack(&desc->irq_data);
+ 
+ 	for (action = desc->action; action; action = action->next)
+-		if (cpumask_test_cpu(cpu, action->affinity))
++		if (cpumask_test_cpu(cpu, percpu_action_mask(action)))
+ 			break;
+ 
+ 	if (likely(action)) {
+--- a/kernel/irq/internals.h
++++ b/kernel/irq/internals.h
+@@ -39,7 +39,21 @@
+ 	IRQTF_FORCED_THREAD,
+ 	IRQTF_READY,
+ 	IRQTF_EXIT_WORK,
++	IRQTF_PERCPU_EXTENDED,
+ };
++
++/* Only dynamically allocated percpu actions have the trailing affinity. */
++struct percpu_irqaction {
++	struct irqaction action;
++	const struct cpumask *affinity;
++};
++
++static inline const struct cpumask *percpu_action_mask(struct irqaction *act)
++{
++	if (test_bit(IRQTF_PERCPU_EXTENDED, &act->thread_flags))
++		return container_of(act, struct percpu_irqaction, action)->affinity;
++	return cpu_online_mask;
++}
+ 
+ /*
+  * Bit masks for desc->core_internal_state__do_not_mess_with_it
+--- a/kernel/irq/irqdomain.c
++++ b/kernel/irq/irqdomain.c
+@@ -915,10 +915,18 @@
+ 
+ 	memset(info, 0, sizeof(*info));
+ 
+-	if (!domain || !domain->ops->get_fwspec_info)
++	if (!domain)
+ 		return 0;
+ 
+-	return domain->ops->get_fwspec_info(fwspec, info);
++#ifdef CONFIG_ARM_GIC_V3
++	if (domain->ops == &gic_irq_domain_ops)
++		return gic_irq_get_fwspec_info(fwspec, info);
++#endif
++#ifdef CONFIG_APPLE_AIC
++	if (domain->ops == &aic_irq_domain_ops)
++		return aic_irq_get_fwspec_info(fwspec, info);
++#endif
++	return 0;
+ }
+ #endif
+ 
+--- a/kernel/irq/manage.c
++++ b/kernel/irq/manage.c
+@@ -1505,7 +1505,7 @@
+ static bool valid_percpu_irqaction(struct irqaction *old, struct irqaction *new)
+ {
+ 	do {
+-		if (cpumask_intersects(old->affinity, new->affinity) ||
++		if (cpumask_intersects(percpu_action_mask(old), percpu_action_mask(new)) ||
+ 		    old->percpu_dev_id == new->percpu_dev_id)
+ 			return false;
+ 
+@@ -2529,9 +2529,9 @@
+ 		action_ptr = &action->next;
+ 	}
+ 
+-	if (cpumask_intersects(desc->percpu_enabled, action->affinity)) {
++	if (cpumask_intersects(desc->percpu_enabled, percpu_action_mask(action))) {
+ 		WARN(1, "percpu IRQ %d still enabled on CPU%d!\n", irq,
+-		     cpumask_first_and(desc->percpu_enabled, action->affinity));
++		     cpumask_first_and(desc->percpu_enabled, percpu_action_mask(action)));
+ 		goto bad;
+ 	}
+ 
+@@ -2638,9 +2638,6 @@
+ 	if (retval < 0)
+ 		return retval;
+ 
+-	if (!act->affinity)
+-		act->affinity = cpu_online_mask;
+-
+ 	retval = __setup_irq(irq, desc, act);
+ 
+ 	if (retval)
+@@ -2654,20 +2651,23 @@
+ 					  const char *devname, const cpumask_t *affinity,
+ 					  void __percpu *dev_id)
+ {
++	struct percpu_irqaction *ext;
+ 	struct irqaction *action;
+ 
+ 	if (!affinity)
+ 		affinity = cpu_possible_mask;
+ 
+-	action = kzalloc(sizeof(struct irqaction), GFP_KERNEL);
+-	if (!action)
++	ext = kzalloc(sizeof(*ext), GFP_KERNEL);
++	if (!ext)
+ 		return NULL;
+ 
++	action = &ext->action;
++	set_bit(IRQTF_PERCPU_EXTENDED, &action->thread_flags);
+ 	action->handler = handler;
+ 	action->flags = flags | IRQF_PERCPU | IRQF_NO_SUSPEND;
+ 	action->name = devname;
+ 	action->percpu_dev_id = dev_id;
+-	action->affinity = affinity;
++	ext->affinity = affinity;
+ 
+ 	/*
+ 	 * We allow some form of sharing for non-overlapping affinity
