@@ -1,0 +1,20 @@
+--- a/include/linux/pagewalk.h
++++ b/include/linux/pagewalk.h
+@@ -2,6 +2,7 @@
+ #ifndef _LINUX_PAGEWALK_H
+ #define _LINUX_PAGEWALK_H
+ 
++#include <linux/android_kabi.h>
+ #include <linux/mm.h>
+ 
+ struct mm_walk;
+@@ -17,6 +18,9 @@
+ 	/* vma is expected to be already read-locked during the walk */
+ 	PGWALK_VMA_RDLOCK_VERIFY = 3,
+ };
++
++/* Values 0..2 and the KMI6 enum representation are unchanged. */
++ANDROID_KABI_ENUMERATOR_IGNORE(page_walk_lock, PGWALK_VMA_RDLOCK_VERIFY);
+ 
+ /**
+  * struct mm_walk_ops - callbacks for walk_page_range
