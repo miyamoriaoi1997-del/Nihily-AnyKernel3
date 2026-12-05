@@ -1,0 +1,144 @@
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -592,8 +592,8 @@
+ 	struct sched_avg		avg;
+ #endif
+ 
+-	ANDROID_KABI_USE(1, u64 internal_vprot);
+-	ANDROID_KABI_USE(2, s64 internal_vlag);
++	ANDROID_KABI_RESERVE(1);
++	ANDROID_KABI_RESERVE(2);
+ 	ANDROID_KABI_RESERVE(3);
+ 	ANDROID_KABI_RESERVE(4);
+ };
+--- a/kernel/sched/sched.h
++++ b/kernel/sched/sched.h
+@@ -707,6 +707,32 @@
+ 	void (*func)(struct rq *rq);
+ };
+ 
++/* Keep the public KMI reserve fields intact. Lag is a signed bit pattern. */
++static __always_inline u64 sched_entity_vprot(const struct sched_entity *se)
++{
++	return se->__kabi_reserved1;
++}
++
++static __always_inline u64 sched_entity_set_vprot(struct sched_entity *se, u64 vprot)
++{
++	se->__kabi_reserved1 = vprot;
++	return vprot;
++}
++
++static __always_inline s64 sched_entity_vlag(const struct sched_entity *se)
++{
++	s64 vlag;
++
++	__builtin_memcpy(&vlag, &se->__kabi_reserved2, sizeof(vlag));
++	return vlag;
++}
++
++static __always_inline s64 sched_entity_set_vlag(struct sched_entity *se, s64 vlag)
++{
++	__builtin_memcpy(&se->__kabi_reserved2, &vlag, sizeof(vlag));
++	return vlag;
++}
++
+ /* CFS-related fields in a runqueue */
+ struct cfs_rq {
+ 	struct load_weight	load;
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -5244,7 +5244,7 @@
+ 	p->se.nr_migrations		= 0;
+ 	p->se.vruntime			= 0;
+ 	p->se.vlag			= 0;
+-	p->se.internal_vlag			= 0;
++	sched_entity_set_vlag(&p->se, 0);
+ 	p->se.rel_deadline		= 0;
+ 	INIT_LIST_HEAD(&p->se.group_node);
+ 
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -775,7 +775,7 @@
+ {
+ 	SCHED_WARN_ON(!se->on_rq);
+ 
+-	se->vlag = se->internal_vlag = entity_lag(avg_vruntime(cfs_rq), se);
++	se->vlag = sched_entity_set_vlag(se, entity_lag(avg_vruntime(cfs_rq), se));
+ }
+ 
+ /*
+@@ -970,7 +970,7 @@
+ 	if (slice != se->slice)
+ 		vprot = min_vruntime(vprot, se->vruntime + calc_delta_fair(slice, se));
+ 
+-	se->vprot = se->internal_vprot = vprot;
++	se->vprot = sched_entity_set_vprot(se, vprot);
+ }
+ 
+ static inline void update_protect_slice(struct cfs_rq *cfs_rq, struct sched_entity *se)
+@@ -980,12 +980,12 @@
+ 	u64 limit = se->vruntime + calc_delta_fair(slice, se);
+ 
+ 	se->vprot = min_vruntime(se->vprot, limit);
+-	se->internal_vprot = min_vruntime(se->internal_vprot, limit);
++	sched_entity_set_vprot(se, min_vruntime(sched_entity_vprot(se), limit));
+ }
+ 
+ static inline bool protect_slice(struct sched_entity *se)
+ {
+-	return ((s64)(se->internal_vprot - se->vruntime) > 0);
++	return ((s64)(sched_entity_vprot(se) - se->vruntime) > 0);
+ }
+ 
+ static inline void cancel_protect_slice(struct sched_entity *se)
+@@ -993,7 +993,7 @@
+ 	if ((s64)(se->vprot - se->vruntime) > 0)
+ 		se->vprot = se->vruntime;
+ 	if (protect_slice(se))
+-		se->internal_vprot = se->vruntime;
++		sched_entity_set_vprot(se, se->vruntime);
+ }
+ 
+ /*
+@@ -4016,7 +4016,7 @@
+ 		 * we need to scale se->vlag when w_i changes.
+ 		 */
+ 		se->vlag = div_s64(se->vlag * se->load.weight, weight);
+-		se->internal_vlag = div_s64(se->internal_vlag * se->load.weight, weight);
++		sched_entity_set_vlag(se, div_s64(sched_entity_vlag(se) * se->load.weight, weight));
+ 	}
+ 
+ 	update_load_set(&se->load, weight);
+@@ -5447,7 +5447,7 @@
+ 		struct sched_entity *curr = cfs_rq->curr;
+ 		unsigned long load;
+ 
+-		lag = se->internal_vlag;
++		lag = sched_entity_vlag(se);
+ 
+ 		/*
+ 		 * If we want to place a task and preserve lag, we have to
+@@ -5679,7 +5679,7 @@
+ 	clear_delayed(se);
+ 	if (sched_feat(DELAY_ZERO)) {
+ 		se->vlag = min_t(s64, se->vlag, 0);
+-		se->internal_vlag = min_t(s64, se->internal_vlag, 0);
++		sched_entity_set_vlag(se, min_t(s64, sched_entity_vlag(se), 0));
+ 	}
+ }
+ 
+@@ -7147,11 +7147,11 @@
+ 
+ 	if (sched_feat(DELAY_ZERO)) {
+ 		update_entity_lag(cfs_rq, se);
+-		if (se->internal_vlag > 0) {
++		if (sched_entity_vlag(se) > 0) {
+ 			cfs_rq->nr_running--;
+ 			if (se != cfs_rq->curr)
+ 				__dequeue_entity(cfs_rq, se);
+-			se->vlag = se->internal_vlag = 0;
++			se->vlag = sched_entity_set_vlag(se, 0);
+ 			place_entity(cfs_rq, se, 0);
+ 			if (se != cfs_rq->curr)
+ 				__enqueue_entity(cfs_rq, se);
