@@ -1,0 +1,369 @@
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -808,17 +808,6 @@
+ 	BO_WAKING,
+ };
+ 
+-enum blocked_on_type {
+-	BO_T_NONE,
+-	BO_T_MUTEX,
+-	BO_T_RWSEM,
+-};
+-
+-struct blocked_on_lock {
+-	void *lock;
+-	enum blocked_on_type type;
+-};
+-
+ struct task_struct {
+ #ifdef CONFIG_THREAD_INFO_IN_TASK
+ 	/*
+@@ -866,7 +855,6 @@
+ 	int				wake_cpu;
+ #endif
+ 	int				on_rq;
+-	int				is_blocked;
+ 
+ 	int				prio;
+ 	int				static_prio;
+@@ -1247,8 +1235,7 @@
+ #endif
+ 
+ 	enum blocked_on_state		blocked_on_state;
+-	struct mutex			*blocked_on;    /* left to preserve KABI */
+-	struct blocked_on_lock		blocked_on_l;	/* lock we're blocked on */
++	struct mutex			*blocked_on;	/* lock we're blocked on */
+ 	struct task_struct		*blocked_donor;	/* task that is boosting this task */
+ 	struct list_head		migration_node;
+ #ifdef CONFIG_SCHED_PROXY_EXEC
+@@ -2225,18 +2212,13 @@
+  */
+ #define PROXY_WAKING ((struct mutex *)(-1L))
+ 
+-static inline void *__get_task_blocked_on(struct task_struct *p)
++static inline struct mutex *__get_task_blocked_on(struct task_struct *p)
+ {
+ 	lockdep_assert_held_once(&p->blocked_lock);
+-	return p->blocked_on_l.lock == PROXY_WAKING ? NULL : p->blocked_on_l.lock;
+-}
+-
+-/*
+- * These helpers set and clear the task blocked_on pointer, as well
+- * as setting the initial blocked_on_state, or clearing it
+- */
+-static inline void __set_task_blocked_on(struct task_struct *p, void *m,
+-					 enum blocked_on_type type)
++	return p->blocked_on == PROXY_WAKING ? NULL : p->blocked_on;
++}
++
++static inline void __set_task_blocked_on(struct task_struct *p, struct mutex *m)
+ {
+ 	WARN_ON_ONCE(!m);
+ 	/* The task should only be setting itself as blocked */
+@@ -2248,13 +2230,11 @@
+ 	 * with a different mutex. Note, setting it to the same
+ 	 * lock repeatedly is ok.
+ 	 */
+-	WARN_ON_ONCE(p->blocked_on_l.lock && p->blocked_on_l.lock != m);
+-	p->blocked_on = m; // kept for KABI, has to stay sync'ed with blocked_on_l.lock
+-	p->blocked_on_l.lock = m;
+-	p->blocked_on_l.type = type;
+-}
+-
+-static inline void __clear_task_blocked_on(struct task_struct *p, void *m)
++	WARN_ON_ONCE(p->blocked_on && p->blocked_on != m);
++	p->blocked_on = m;
++}
++
++static inline void __clear_task_blocked_on(struct task_struct *p, struct mutex *m)
+ {
+ 	/* Currently we serialize blocked_on under the task::blocked_lock */
+ 	lockdep_assert_held_once(&p->blocked_lock);
+@@ -2263,20 +2243,17 @@
+ 	 * blocked_on relationships, but make sure we are not
+ 	 * clearing the relationship with a different lock.
+ 	 */
+-	WARN_ON_ONCE(m && p->blocked_on_l.lock &&
+-		     p->blocked_on_l.lock != m && p->blocked_on_l.lock != PROXY_WAKING);
+-	p->blocked_on = NULL; // kept for KABI, has to stay sync'ed with blocked_on_l.lock
+-	p->blocked_on_l.lock = NULL;
+-	p->blocked_on_l.type = BO_T_NONE;
+-}
+-
+-static inline void clear_task_blocked_on(struct task_struct *p, void *m)
++	WARN_ON_ONCE(m && p->blocked_on && p->blocked_on != m && p->blocked_on != PROXY_WAKING);
++	p->blocked_on = NULL;
++}
++
++static inline void clear_task_blocked_on(struct task_struct *p, struct mutex *m)
+ {
+ 	guard(raw_spinlock_irqsave)(&p->blocked_lock);
+ 	__clear_task_blocked_on(p, m);
+ }
+ 
+-static inline void __set_task_blocked_on_waking(struct task_struct *p, void *m)
++static inline void __set_task_blocked_on_waking(struct task_struct *p, struct mutex *m)
+ {
+ 	/* Currently we serialize blocked_on under the task::blocked_lock */
+ 	lockdep_assert_held_once(&p->blocked_lock);
+@@ -2287,38 +2264,37 @@
+ 	}
+ 
+ 	/* Don't set PROXY_WAKING if blocked_on was already cleared */
+-	if (!p->blocked_on_l.lock)
++	if (!p->blocked_on)
+ 		return;
+ 	/*
+ 	 * There may be cases where we set PROXY_WAKING on tasks that were
+ 	 * already set to waking, but make sure we are not changing
+ 	 * the relationship with a different lock.
+ 	 */
+-	WARN_ON_ONCE(m && p->blocked_on_l.lock != m && p->blocked_on_l.lock != PROXY_WAKING);
+-	p->blocked_on = PROXY_WAKING; // kept for KABI, sync with blocked_on_l.lock
+-	p->blocked_on_l.lock = PROXY_WAKING;
+-}
+-
+-static inline void set_task_blocked_on_waking(struct task_struct *p, void *m)
++	WARN_ON_ONCE(m && p->blocked_on != m && p->blocked_on != PROXY_WAKING);
++	p->blocked_on = PROXY_WAKING;
++}
++
++static inline void set_task_blocked_on_waking(struct task_struct *p, struct mutex *m)
+ {
+ 	guard(raw_spinlock_irqsave)(&p->blocked_lock);
+ 	__set_task_blocked_on_waking(p, m);
+ }
+ 
+ #else
+-static inline void __clear_task_blocked_on(struct task_struct *p, void *m)
+-{
+-}
+-
+-static inline void clear_task_blocked_on(struct task_struct *p, void *m)
+-{
+-}
+-
+-static inline void __set_task_blocked_on_waking(struct task_struct *p, void *m)
+-{
+-}
+-
+-static inline void set_task_blocked_on_waking(struct task_struct *p, void *m)
++static inline void __clear_task_blocked_on(struct task_struct *p, struct rt_mutex *m)
++{
++}
++
++static inline void clear_task_blocked_on(struct task_struct *p, struct rt_mutex *m)
++{
++}
++
++static inline void __set_task_blocked_on_waking(struct task_struct *p, struct rt_mutex *m)
++{
++}
++
++static inline void set_task_blocked_on_waking(struct task_struct *p, struct rt_mutex *m)
+ {
+ }
+ #endif /* !CONFIG_PREEMPT_RT */
+--- a/kernel/fork.c
++++ b/kernel/fork.c
+@@ -2389,7 +2389,6 @@
+ 
+ 	p->blocked_on_state = BO_RUNNABLE;
+ 	p->blocked_on = NULL; /* not blocked yet */
+-	p->blocked_on_l.lock = NULL; /* not blocked yet */
+ 	p->blocked_donor = NULL; /* nobody is boosting p yet */
+ 	INIT_LIST_HEAD(&p->migration_node);
+ #ifdef CONFIG_SCHED_PROXY_EXEC
+--- a/kernel/locking/mutex.c
++++ b/kernel/locking/mutex.c
+@@ -667,7 +667,7 @@
+ 
+ 	trace_android_vh_mutex_wait_start(lock);
+ 	raw_spin_lock(&current->blocked_lock);
+-	__set_task_blocked_on(current, lock, BO_T_MUTEX);
++	__set_task_blocked_on(current, lock);
+ 	set_current_state(state);
+ 	trace_contention_begin(lock, LCB_F_MUTEX);
+ 	for (;;) {
+@@ -715,7 +715,7 @@
+ 		 * that has cleared our blocked_on state, re-set
+ 		 * it to the lock we are trying to acquire.
+ 		 */
+-		__set_task_blocked_on(current, lock, BO_T_MUTEX);
++		__set_task_blocked_on(current, lock);
+ 		set_current_state(state);
+ 		/*
+ 		 * Here we order against unlock; we must either see it change
+@@ -743,7 +743,7 @@
+ 
+ 			raw_spin_lock_irqsave(&lock->wait_lock, flags);
+ 			raw_spin_lock(&current->blocked_lock);
+-			__set_task_blocked_on(current, lock, BO_T_MUTEX);
++			__set_task_blocked_on(current, lock);
+ 			set_current_state(state);
+ 
+ 			if (opt_acquired)
+@@ -1008,7 +1008,7 @@
+ 		 */
+ 		donor = current->blocked_donor;
+ 		if (donor) {
+-			void *next_lock;
++			struct mutex *next_lock;
+ 
+ 			raw_spin_lock_nested(&donor->blocked_lock, SINGLE_DEPTH_NESTING);
+ 			next_lock = __get_task_blocked_on(donor);
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -206,23 +206,11 @@
+ }
+ late_initcall(setup_proxy_exec_toggle);
+ 
+-static inline struct task_struct *__blocked_on_owner(struct blocked_on_lock *bo)
+-{
+-	if (bo->lock == PROXY_WAKING)
+-		return NULL;
+-	switch (bo->type) {
+-	case BO_T_NONE:
+-		return NULL;
+-	case BO_T_MUTEX:
+-		return __mutex_owner(bo->lock);
+-	default:
+-		BUG();
+-	}
+-}
+-
+ static inline struct task_struct *task_blocked_on_owner(struct task_struct *p)
+ {
+-	return __blocked_on_owner(&p->blocked_on_l);
++	struct mutex *mutex = __get_task_blocked_on(p);
++
++	return mutex ? __mutex_owner(mutex) : NULL;
+ }
+ 
+ #else
+@@ -239,7 +227,7 @@
+ 	if (!sched_proxy_exec())
+ 		return false;
+ 
+-	return !!p->blocked_on_l.lock;
++	return !!p->blocked_on;
+ }
+ EXPORT_SYMBOL_GPL(task_is_blocked);
+ 
+@@ -7589,28 +7577,6 @@
+ 	block_task(rq, p, READ_ONCE(p->__state));
+ }
+ 
+-static void
+-lock_blocked_on_lock(struct blocked_on_lock *bo)
+-{
+-	if (bo->type == BO_T_MUTEX)
+-		raw_spin_lock(&((struct mutex *)bo->lock)->wait_lock);
+-	else
+-		BUG();
+-}
+-
+-static void
+-unlock_blocked_on_lock(struct blocked_on_lock *bo)
+-{
+-	if (bo->type == BO_T_MUTEX)
+-		raw_spin_unlock(&((struct mutex *)bo->lock)->wait_lock);
+-	else
+-		BUG();
+-}
+-
+-DEFINE_LOCK_GUARD_1(blocked_on_lock, struct blocked_on_lock,
+-		    lock_blocked_on_lock(_T->lock),
+-		    unlock_blocked_on_lock(_T->lock))
+-
+ 
+ /*
+  * Find runnable lock owner to proxy for mutex blocked donor
+@@ -7641,7 +7607,6 @@
+ static struct task_struct *
+ find_proxy_task(struct rq *rq, struct task_struct *donor, struct rq_flags *rf)
+ {
+-	struct blocked_on_lock bo, *blocked_on;
+ 	struct task_struct *owner = NULL;
+ 	struct task_struct *cycle_checkpoint = donor;
+ 	unsigned int cycle_power = 1;
+@@ -7649,16 +7614,15 @@
+ 	bool curr_in_chain = false;
+ 	int this_cpu = cpu_of(rq);
+ 	struct task_struct *p;
++	struct mutex *mutex;
+ 	int owner_cpu;
+ 	int chain_depth = 0;
+ 
+ 	/* Follow blocked_on chain. */
+ 	for (p = donor; task_is_blocked(p); p = owner) {
+-		/* copy the entire blocked_on structure */
+ 		raw_spin_lock(&p->blocked_lock);
+-		bo = p->blocked_on_l;
++		mutex = p->blocked_on;
+ 		raw_spin_unlock(&p->blocked_lock);
+-		blocked_on = &bo;
+ 
+ 		/* Keep Brent's checkpoint state local to this owner walk. */
+ 		if (cycle_span == cycle_power) {
+@@ -7668,11 +7632,11 @@
+ 		}
+ 
+ 		/* Something changed in the chain, so pick again */
+-		if (!blocked_on->lock)
++		if (!mutex)
+ 			return NULL;
+ 
+ 		/* if its PROXY_WAKING, do return migration or run if current */
+-		if (blocked_on->lock == PROXY_WAKING) {
++		if (mutex == PROXY_WAKING) {
+ 			if (task_current(rq, p)) {
+ 				clear_task_blocked_on(p, PROXY_WAKING);
+ 				return p;
+@@ -7684,11 +7648,11 @@
+ 		 * By taking mutex->wait_lock we hold off concurrent mutex_unlock()
+ 		 * and ensure @owner sticks around.
+ 		 */
+-		guard(blocked_on_lock)(blocked_on);
++		guard(raw_spinlock)(&mutex->wait_lock);
+ 		guard(raw_spinlock)(&p->blocked_lock);
+ 
+ 		/* Check again that p is blocked with blocked_lock held */
+-		if (blocked_on->lock != __get_task_blocked_on(p)) {
++		if (mutex != __get_task_blocked_on(p)) {
+ 			/*
+ 			 * Something changed in the blocked_on chain and
+ 			 * we don't know if only at this level. So, let's
+@@ -7701,7 +7665,7 @@
+ 		if (task_current(rq, p))
+ 			curr_in_chain = true;
+ 
+-		owner = __blocked_on_owner(blocked_on);
++		owner = __mutex_owner(mutex);
+ 		if (!owner) {
+ 			/*
+ 			 * If there is no owner, either clear blocked_on
+@@ -7981,7 +7945,7 @@
+ 		block = try_to_block_task(rq, prev, &prev_state,
+ 					  !task_is_blocked(prev));
+ 		switch_count = &prev->nvcsw;
+-	} else if (preempt && prev->blocked_on_l.lock) {
++	} else if (preempt && prev->blocked_on) {
+ 		/*
+ 		 * If we are SM_PREEMPT, we may have interrupted
+ 		 * after blocked_on was set, before schedule()
+@@ -8002,12 +7966,12 @@
+ 	if (sched_proxy_exec()) {
+ 		struct task_struct *prev_donor = rq->donor;
+ 
+-		if (!prev_state && prev->blocked_on_l.lock)
++		if (!prev_state && prev->blocked_on)
+ 			clear_task_blocked_on(prev, NULL);
+ 
+ 		rq_set_donor(rq, next);
+ 		next->blocked_donor = NULL;
+-		if (unlikely(next->blocked_on_l.lock)) {
++		if (unlikely(next->blocked_on)) {
+ 			next = find_proxy_task(rq, next, &rf);
+ 			if (!next) {
+ 				/* zap the balance_callbacks before picking again */

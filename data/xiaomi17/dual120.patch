@@ -1,0 +1,128 @@
+--- a/include/linux/sched.h
++++ b/include/linux/sched.h
+@@ -563,10 +563,10 @@
+ 	u64				sum_exec_runtime;
+ 	u64				prev_sum_exec_runtime;
+ 	u64				vruntime;
+-	/* Approximated virtual lag: */
+-	s64				vlag;
+-	/* 'Protected' deadline, to give out minimum quantums: */
+-	u64				vprot;
++	union {
++		s64 vlag;
++		u64 vprot;
++	};
+ 	u64				slice;
+ 
+ 	u64				nr_migrations;
+@@ -592,8 +592,8 @@
+ 	struct sched_avg		avg;
+ #endif
+ 
+-	ANDROID_KABI_RESERVE(1);
+-	ANDROID_KABI_RESERVE(2);
++	ANDROID_KABI_USE(1, u64 internal_vprot);
++	ANDROID_KABI_USE(2, s64 internal_vlag);
+ 	ANDROID_KABI_RESERVE(3);
+ 	ANDROID_KABI_RESERVE(4);
+ };
+--- a/kernel/sched/core.c
++++ b/kernel/sched/core.c
+@@ -5256,6 +5256,7 @@
+ 	p->se.nr_migrations		= 0;
+ 	p->se.vruntime			= 0;
+ 	p->se.vlag			= 0;
++	p->se.internal_vlag			= 0;
+ 	p->se.rel_deadline		= 0;
+ 	INIT_LIST_HEAD(&p->se.group_node);
+ 
+--- a/kernel/sched/fair.c
++++ b/kernel/sched/fair.c
+@@ -775,7 +775,7 @@
+ {
+ 	SCHED_WARN_ON(!se->on_rq);
+ 
+-	se->vlag = entity_lag(avg_vruntime(cfs_rq), se);
++	se->vlag = se->internal_vlag = entity_lag(avg_vruntime(cfs_rq), se);
+ }
+ 
+ /*
+@@ -970,25 +970,30 @@
+ 	if (slice != se->slice)
+ 		vprot = min_vruntime(vprot, se->vruntime + calc_delta_fair(slice, se));
+ 
+-	se->vprot = vprot;
++	se->vprot = se->internal_vprot = vprot;
+ }
+ 
+ static inline void update_protect_slice(struct cfs_rq *cfs_rq, struct sched_entity *se)
+ {
+ 	u64 slice = cfs_rq_min_slice(cfs_rq);
+ 
+-	se->vprot = min_vruntime(se->vprot, se->vruntime + calc_delta_fair(slice, se));
++	u64 limit = se->vruntime + calc_delta_fair(slice, se);
++
++	se->vprot = min_vruntime(se->vprot, limit);
++	se->internal_vprot = min_vruntime(se->internal_vprot, limit);
+ }
+ 
+ static inline bool protect_slice(struct sched_entity *se)
+ {
+-	return ((s64)(se->vprot - se->vruntime) > 0);
++	return ((s64)(se->internal_vprot - se->vruntime) > 0);
+ }
+ 
+ static inline void cancel_protect_slice(struct sched_entity *se)
+ {
++	if ((s64)(se->vprot - se->vruntime) > 0)
++		se->vprot = se->vruntime;
+ 	if (protect_slice(se))
+-		se->vprot = se->vruntime;
++		se->internal_vprot = se->vruntime;
+ }
+ 
+ /*
+@@ -4011,6 +4016,7 @@
+ 		 * we need to scale se->vlag when w_i changes.
+ 		 */
+ 		se->vlag = div_s64(se->vlag * se->load.weight, weight);
++		se->internal_vlag = div_s64(se->internal_vlag * se->load.weight, weight);
+ 	}
+ 
+ 	update_load_set(&se->load, weight);
+@@ -5441,7 +5447,7 @@
+ 		struct sched_entity *curr = cfs_rq->curr;
+ 		unsigned long load;
+ 
+-		lag = se->vlag;
++		lag = se->internal_vlag;
+ 
+ 		/*
+ 		 * If we want to place a task and preserve lag, we have to
+@@ -5671,8 +5677,10 @@
+ static inline void finish_delayed_dequeue_entity(struct sched_entity *se)
+ {
+ 	clear_delayed(se);
+-	if (sched_feat(DELAY_ZERO) && se->vlag > 0)
+-		se->vlag = 0;
++	if (sched_feat(DELAY_ZERO)) {
++		se->vlag = min_t(s64, se->vlag, 0);
++		se->internal_vlag = min_t(s64, se->internal_vlag, 0);
++	}
+ }
+ 
+ static bool
+@@ -7139,11 +7147,11 @@
+ 
+ 	if (sched_feat(DELAY_ZERO)) {
+ 		update_entity_lag(cfs_rq, se);
+-		if (se->vlag > 0) {
++		if (se->internal_vlag > 0) {
+ 			cfs_rq->nr_running--;
+ 			if (se != cfs_rq->curr)
+ 				__dequeue_entity(cfs_rq, se);
+-			se->vlag = 0;
++			se->vlag = se->internal_vlag = 0;
+ 			place_entity(cfs_rq, se, 0);
+ 			if (se != cfs_rq->curr)
+ 				__enqueue_entity(cfs_rq, se);
