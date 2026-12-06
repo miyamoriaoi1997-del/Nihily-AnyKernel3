@@ -163,8 +163,8 @@ jobs:
     timeout-minutes: ${{ inputs.mlgo_oryon1 && 300 || 90 }}
 
     env:
-      NEMO_R12: ${{ github.ref_name == 'exp-nemo-plain-r12' || github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' || github.ref_name == 'experiment/nemo-r12-memcomp-private-zs' }}
-      MEMCOMP_EXPERIMENT: ${{ github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' || github.ref_name == 'experiment/nemo-r12-memcomp-private-zs' }}
+      NEMO_R12: ${{ github.ref_name == 'exp-nemo-plain-r12' || github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' || github.ref_name == 'experiment/nemo-r12-memcomp-private-zs' || github.ref_name == 'experiment/nemo-r12-memcomp-binder-combined' }}
+      MEMCOMP_EXPERIMENT: ${{ github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' || github.ref_name == 'experiment/nemo-r12-memcomp-private-zs' || github.ref_name == 'experiment/nemo-r12-memcomp-binder-combined' }}
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
       CCACHE_NOHASHDIR: "true"
       CCACHE_HARDLINK: "true"
@@ -562,6 +562,7 @@ jobs:
           apply_patch pagewalk-kmi6.patch 01b7bf02432edc15dc2e30a526dd40ec465413aaf41ad784c21638791d026a7c
           apply_patch plain-reserves.patch a82885c0cd8bc32661ba1f1b853bce80b5624ae757a8017b230fed6748756f98
           apply_patch lock-class-key-path.patch beb0307e44477ec8f4272e01e17f762be29436e5f57fd6bf0a143d84460ee7b4
+          apply_patch cstring-entry.patch 0844d0edd5c3750390a95bbf879640010326f4f037dbce84077028362e18e3c7
 
       - name: Apply Xiaomi 17 SFI candidate
         if: inputs.xiaomi17_sfi
@@ -2192,7 +2193,7 @@ jobs:
           entries = path.read_text().splitlines(keepends=True)
           import os
           modules = ['drivers/block/zram/zram.ko']
-          if os.environ['GITHUB_REF_NAME'] != 'experiment/nemo-r12-memcomp-private-zs':
+          if os.environ['GITHUB_REF_NAME'] not in ('experiment/nemo-r12-memcomp-private-zs', 'experiment/nemo-r12-memcomp-binder-combined'):
               modules.append('mm/zsmalloc.ko')
           for module in modules:
               entry = f'    "{module}",\n'
@@ -2203,7 +2204,7 @@ jobs:
           PY
 
       - name: Apply Nova anonymous folio batch after both producer and codec are installed
-        if: github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' || github.ref_name == 'experiment/nemo-r12-memcomp-private-zs'
+        if: github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' || github.ref_name == 'experiment/nemo-r12-memcomp-private-zs' || github.ref_name == 'experiment/nemo-r12-memcomp-binder-combined'
         working-directory: ${{ env.KERNEL_ROOT }}/common
         run: |
           set -eu
@@ -2214,7 +2215,7 @@ jobs:
           sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/folio-batch-patch.sha256"
 
       - name: Keep memcomp transport bits in swap-private storage
-        if: github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' || github.ref_name == 'experiment/nemo-r12-memcomp-private-zs'
+        if: github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' || github.ref_name == 'experiment/nemo-r12-memcomp-private-zs' || github.ref_name == 'experiment/nemo-r12-memcomp-binder-combined'
         working-directory: ${{ env.KERNEL_ROOT }}/common
         run: |
           set -eu
@@ -2226,7 +2227,7 @@ jobs:
           sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/private-transport.sha256"
 
       - name: Build memcomp with an isolated allocator
-        if: github.ref_name == 'experiment/nemo-r12-memcomp-private-zs'
+        if: github.ref_name == 'experiment/nemo-r12-memcomp-private-zs' || github.ref_name == 'experiment/nemo-r12-memcomp-binder-combined'
         working-directory: ${{ env.KERNEL_ROOT }}/common
         run: |
           set -eu
@@ -2346,7 +2347,7 @@ jobs:
                     bash common/scripts/config --file "$FRAG" --enable SWAP --disable ZRAM --disable ZSWAP \
                       --enable ZSMALLOC --enable MEMCOMP --enable MEMCOMP_DEBUG_STATS \
                       --set-str MEMCOMP_DEFAULT_COMPRESSOR lz4p || exit 1
-                    if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs ]]; then
+                    if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-binder-combined ]]; then
                       bash common/scripts/config --file "$FRAG" --enable MEMCOMP_PRIVATE_ZS --module ZSMALLOC || exit 1
                     fi
                   fi
@@ -2472,7 +2473,7 @@ jobs:
                     if [[ "$MEMCOMP_EXPERIMENT" = true ]]; then
                       config="$LOG_DIR/standby-effective.config"
                       allocator=ZSMALLOC
-                      if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs ]]; then
+                      if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-binder-combined ]]; then
                         allocator=MEMCOMP_PRIVATE_ZS
                         grep -Fx 'CONFIG_ZSMALLOC=m' "$config" || exit 1
                         grep -Fx 'CONFIG_MODVERSIONS=y' "$config" || exit 1
@@ -2582,17 +2583,17 @@ jobs:
           cp "$KERNEL_ROOT/bazel-bin/common/kernel_aarch64/Image" memcomp-result/Image
           cp build-logs/standby-effective.config memcomp-result/effective.config
           cp build-logs/memcomp-patch.sha256 memcomp-result/
-          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-batch || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-private || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs ]]; then
+          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-batch || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-private || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-binder-combined ]]; then
             grep -Fx 'CONFIG_KERNEL_MODE_NEON=y' memcomp-result/effective.config
             for marker in memcomp_batch_stats memcomp_batch_enabled committed_copied_pages; do
               LC_ALL=C grep -aFq "$marker" memcomp-result/Image
             done
             cp build-logs/folio-batch-patch.sha256 memcomp-result/
           fi
-          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-private || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs ]]; then
+          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-private || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-binder-combined ]]; then
             cp build-logs/private-transport.sha256 memcomp-result/
           fi
-          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs ]]; then
+          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-binder-combined ]]; then
             cp build-logs/private-allocator.sha256 memcomp-result/
             python3 scripts/collect_zsmalloc_provider.py "$KERNEL_ROOT" memcomp-result/ci-provider
           fi
