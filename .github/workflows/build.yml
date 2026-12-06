@@ -163,8 +163,8 @@ jobs:
     timeout-minutes: ${{ inputs.mlgo_oryon1 && 300 || 90 }}
 
     env:
-      NEMO_R12: ${{ github.ref_name == 'exp-nemo-plain-r12' || github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' }}
-      MEMCOMP_EXPERIMENT: ${{ github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' }}
+      NEMO_R12: ${{ github.ref_name == 'exp-nemo-plain-r12' || github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' }}
+      MEMCOMP_EXPERIMENT: ${{ github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' }}
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
       CCACHE_NOHASHDIR: "true"
       CCACHE_HARDLINK: "true"
@@ -2197,6 +2197,17 @@ jobs:
           path.write_text(''.join(entries))
           PY
 
+      - name: Apply Nova anonymous folio batch after both producer and codec are installed
+        if: github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch'
+        working-directory: ${{ env.KERNEL_ROOT }}/common
+        run: |
+          set -eu
+          patch="$GITHUB_WORKSPACE/data/xiaomi17/nova-memcomp-folio-batch.patch"
+          echo "b57f5f1fb07b3a3b4664fc37e1113a610e20236fc3749c131772178305a024bd  $patch" | sha256sum -c -
+          git apply --check --whitespace=error "$patch"
+          git apply --whitespace=error "$patch"
+          sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/folio-batch-patch.sha256"
+
       - name: 编译内核
         id: compile_kernel
         env:
@@ -2529,6 +2540,13 @@ jobs:
           cp "$KERNEL_ROOT/bazel-bin/common/kernel_aarch64/Image" memcomp-result/Image
           cp build-logs/standby-effective.config memcomp-result/effective.config
           cp build-logs/memcomp-patch.sha256 memcomp-result/
+          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-batch ]]; then
+            grep -Fx 'CONFIG_KERNEL_MODE_NEON=y' memcomp-result/effective.config
+            for marker in memcomp_batch_stats memcomp_batch_enabled committed_copied_pages; do
+              LC_ALL=C grep -aFq "$marker" memcomp-result/Image
+            done
+            cp build-logs/folio-batch-patch.sha256 memcomp-result/
+          fi
           cd memcomp-result
           sha256sum Image effective.config > SHA256SUMS
 
