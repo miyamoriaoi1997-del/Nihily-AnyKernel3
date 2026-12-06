@@ -561,6 +561,7 @@ jobs:
           apply_patch zone-allocation.patch d884ba523591e77f62593113533a8f55267dd62f88a2fe236730bfb35b52bb77
           apply_patch pagewalk-kmi6.patch 01b7bf02432edc15dc2e30a526dd40ec465413aaf41ad784c21638791d026a7c
           apply_patch plain-reserves.patch a82885c0cd8bc32661ba1f1b853bce80b5624ae757a8017b230fed6748756f98
+          apply_patch lock-class-key-path.patch beb0307e44477ec8f4272e01e17f762be29436e5f57fd6bf0a143d84460ee7b4
 
       - name: Apply Xiaomi 17 SFI candidate
         if: inputs.xiaomi17_sfi
