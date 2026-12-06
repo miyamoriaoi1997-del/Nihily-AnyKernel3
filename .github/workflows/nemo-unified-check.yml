@@ -34,7 +34,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          python3 diagnostic/port.py common legacy
+          # Compile the untouched ACK crate first using the same compiler and config.
           export PATH="$PWD/llvm/clang-r547379/bin:$PWD/rtools/linux-x86/1.82.0.p2/bin:$PWD/tools/linux-x86/bin:$PATH"
           export LIBCLANG_PATH="$PWD/llvm/clang-r547379/lib" RUST_LIB_SRC="$PWD/rtools/linux-x86/1.82.0.p2/lib/rustlib/src/rust/library"
           rustc -Vv; clang --version; bindgen --version
@@ -43,16 +43,33 @@ jobs:
           make "${makeargs[@]}" rustavailable
           make "${makeargs[@]}" olddefconfig 2>&1 | tee olddefconfig.log
           grep -x CONFIG_RUST=y "$o/.config"; grep -x CONFIG_ANDROID_BINDER_IPC_RUST=m "$o/.config"
+          make "${makeargs[@]}" rust/kernel.o 2>&1 | tee control.log
+          mkdir control; cp "$o/rust/kernel.o" "$o/rust/.kernel.o.cmd" control/
+          python3 diagnostic/port.py common legacy
+          touch common/rust/kernel/lib.rs
           make "${makeargs[@]}" rust/kernel.o 2>&1 | tee kernel.log
+          awk '/^[[:space:]]+[[:alnum:]_]+[[:space:]]*$/ {print $1}' common/gki/aarch64/symbols/* | sort -u > common/abi_symbollist.raw
+          test -s common/abi_symbollist.raw
+          cp diagnostic/vmlinux.symvers "$o/vmlinux.symvers"
           cp diagnostic/vmlinux.symvers "$o/Module.symvers"
           make "${makeargs[@]}" drivers/android/binder/rust_binder.ko 2>&1 | tee binder.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: targeted-kbuild
+          include-hidden-files: true
           path: |
             *.log
+            control/
             out/.config
             out/rust/kernel.o
             out/rust/.kernel.o.cmd
+            out/rust/core.o
+            out/rust/.core.o.cmd
+            out/rust/bindings.o
+            out/rust/.bindings.o.cmd
+            out/rust/exports_kernel_generated.h
+            out/rust/exports_core_generated.h
+            out/rust/exports_bindings_generated.h
+            out/drivers/android/binder/rust_binder.o
             out/drivers/android/binder/rust_binder.ko
