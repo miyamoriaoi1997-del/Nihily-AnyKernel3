@@ -36,10 +36,11 @@ jobs:
           set -euo pipefail
           python3 diagnostic/port.py common legacy
           export PATH="$PWD/llvm/clang-r547379/bin:$PWD/rtools/linux-x86/1.82.0.p2/bin:$PWD/tools/linux-x86/bin:$PATH"
-          export LIBCLANG_PATH="$PWD/llvm/clang-r547379/lib" RUST_LIB_SRC="$PWD/rtools/linux-x86/1.82.0.p2/src/library"
+          export LIBCLANG_PATH="$PWD/llvm/clang-r547379/lib" RUST_LIB_SRC="$PWD/rtools/linux-x86/1.82.0.p2/lib/rustlib/src/rust/library"
           rustc -Vv; clang --version; bindgen --version
           o="$PWD/out"; mkdir -p "$o"; cp diagnostic/effective.config "$o/.config"
           makeargs=(-C common O="$o" ARCH=arm64 LLVM=1 -j4)
+          make "${makeargs[@]}" rustavailable
           make "${makeargs[@]}" olddefconfig 2>&1 | tee olddefconfig.log
           grep -x CONFIG_RUST=y "$o/.config"; grep -x CONFIG_ANDROID_BINDER_IPC_RUST=m "$o/.config"
           make "${makeargs[@]}" rust/kernel.o 2>&1 | tee kernel.log
