@@ -779,7 +779,7 @@ jobs:
 
       - name: 添加 SUSFS 模块
         id: add_SUSFS
-        if: github.ref_name != 'experiment/nemo-r12-memcomp-lz4p' && github.ref_name != 'experiment/nemo-r12-memcomp-folio-batch' && inputs.ksu_mode == '关闭'
+        if: github.ref_name != 'experiment/nemo-r12-memcomp-lz4p' && github.ref_name != 'experiment/nemo-r12-memcomp-folio-batch' && github.ref_name != 'experiment/nemo-r12-memcomp-folio-private' && inputs.ksu_mode == '关闭'
         continue-on-error: true
         run: |
           # 上游 susfs4ksu-module 的 Actions artifacts 已全部过期，
@@ -958,7 +958,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
 
       - name: 上传APK
-        if: github.ref_name != 'experiment/nemo-r12-memcomp-lz4p' && github.ref_name != 'experiment/nemo-r12-memcomp-folio-batch' && steps.add_KSU.outcome == 'success'
+        if: github.ref_name != 'experiment/nemo-r12-memcomp-lz4p' && github.ref_name != 'experiment/nemo-r12-memcomp-folio-batch' && github.ref_name != 'experiment/nemo-r12-memcomp-folio-private' && steps.add_KSU.outcome == 'success'
         uses: actions/upload-artifact@v6
         with:
           name: ${{ inputs.kernelsu_variant }}-Manager(${{ env.MANAGER_VERSION }})

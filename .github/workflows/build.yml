@@ -163,8 +163,8 @@ jobs:
     timeout-minutes: ${{ inputs.mlgo_oryon1 && 300 || 90 }}
 
     env:
-      NEMO_R12: ${{ github.ref_name == 'exp-nemo-plain-r12' || github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' }}
-      MEMCOMP_EXPERIMENT: ${{ github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' }}
+      NEMO_R12: ${{ github.ref_name == 'exp-nemo-plain-r12' || github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' }}
+      MEMCOMP_EXPERIMENT: ${{ github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' }}
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
       CCACHE_NOHASHDIR: "true"
       CCACHE_HARDLINK: "true"
@@ -2198,7 +2198,7 @@ jobs:
           PY
 
       - name: Apply Nova anonymous folio batch after both producer and codec are installed
-        if: github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch'
+        if: github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private'
         working-directory: ${{ env.KERNEL_ROOT }}/common
         run: |
           set -eu
@@ -2207,6 +2207,18 @@ jobs:
           git apply --check --whitespace=error "$patch"
           git apply --whitespace=error "$patch"
           sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/folio-batch-patch.sha256"
+
+      - name: Keep memcomp transport bits in swap-private storage
+        if: github.ref_name == 'experiment/nemo-r12-memcomp-folio-private'
+        working-directory: ${{ env.KERNEL_ROOT }}/common
+        run: |
+          set -eu
+          patch="$GITHUB_WORKSPACE/data/xiaomi17/novamm-private-transport.patch"
+          echo "4d6c24e666dfd03bb4dcb4be159034baf2fb2fcd7b24ab9d099df18198f3168a  $patch" | sha256sum -c -
+          git apply --check --whitespace=error "$patch"
+          git apply --whitespace=error "$patch"
+          git apply --reverse --check "$patch"
+          sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/private-transport.sha256"
 
       - name: 编译内核
         id: compile_kernel
@@ -2540,12 +2552,15 @@ jobs:
           cp "$KERNEL_ROOT/bazel-bin/common/kernel_aarch64/Image" memcomp-result/Image
           cp build-logs/standby-effective.config memcomp-result/effective.config
           cp build-logs/memcomp-patch.sha256 memcomp-result/
-          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-batch ]]; then
+          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-batch || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-private ]]; then
             grep -Fx 'CONFIG_KERNEL_MODE_NEON=y' memcomp-result/effective.config
             for marker in memcomp_batch_stats memcomp_batch_enabled committed_copied_pages; do
               LC_ALL=C grep -aFq "$marker" memcomp-result/Image
             done
             cp build-logs/folio-batch-patch.sha256 memcomp-result/
+          fi
+          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-private ]]; then
+            cp build-logs/private-transport.sha256 memcomp-result/
           fi
           cd memcomp-result
           sha256sum Image effective.config > SHA256SUMS
