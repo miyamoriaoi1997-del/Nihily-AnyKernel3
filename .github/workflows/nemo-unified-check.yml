@@ -1,0 +1,57 @@
+name: Nemo isolated Rust compatibility build
+on:
+  push:
+    branches: [diagnostic/nemo-unified-rust]
+permissions:
+  contents: read
+jobs:
+  kbuild:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install host tools
+        run: sudo apt-get update -qq && sudo apt-get install -y flex bison libelf-dev libdw-dev libssl-dev dwarves bc cpio
+      - name: Fetch fixed Android sources and tools
+        shell: bash
+        run: |
+          set -euo pipefail
+          fetch() {
+            local dir=$1 proj=$2 rev=$3; shift 3
+            git init -q "$dir"
+            git -C "$dir" remote add origin "https://android.googlesource.com/$proj"
+            if (($#)); then git -C "$dir" sparse-checkout set --cone "$@"; fi
+            git -C "$dir" -c http.version=HTTP/1.1 fetch --filter=blob:none --depth=1 origin "$rev"
+            git -C "$dir" checkout -q --detach FETCH_HEAD
+          }
+          fetch common kernel/common 6339582103a28c3dea889354c32b3e7b720a392c & p1=$!
+          fetch legacy kernel/common 67990037d1dc2e699900b12b5f4cefc8c92fa7de rust/kernel & p2=$!
+          fetch llvm platform/prebuilts/clang/host/linux-x86 77c95e8253c2c82ffd4fee92c0ad9f5ac1e8ca04 clang-r547379 & p3=$!
+          fetch rtools platform/prebuilts/rust 5c78b1e636b2bf68d46a6980437590fddca64147 linux-x86/1.82.0.p2 & p4=$!
+          fetch tools platform/prebuilts/clang-tools c03d5bc912878cdcbdc38fcb003e94116b978956 linux-x86/bin & p5=$!
+          for p in $p1 $p2 $p3 $p4 $p5; do wait "$p"; done
+      - name: Compile kernel crate and Binder with Kbuild
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 diagnostic/port.py common legacy
+          export PATH="$PWD/llvm/clang-r547379/bin:$PWD/rtools/linux-x86/1.82.0.p2/bin:$PWD/tools/linux-x86/bin:$PATH"
+          export LIBCLANG_PATH="$PWD/llvm/clang-r547379/lib" RUST_LIB_SRC="$PWD/rtools/linux-x86/1.82.0.p2/src/library"
+          rustc -Vv; clang --version; bindgen --version
+          o="$PWD/out"; mkdir -p "$o"; cp diagnostic/effective.config "$o/.config"
+          makeargs=(-C common O="$o" ARCH=arm64 LLVM=1 -j4)
+          make "${makeargs[@]}" olddefconfig 2>&1 | tee olddefconfig.log
+          grep -x CONFIG_RUST=y "$o/.config"; grep -x CONFIG_ANDROID_BINDER_IPC_RUST=m "$o/.config"
+          make "${makeargs[@]}" rust/kernel.o 2>&1 | tee kernel.log
+          cp diagnostic/vmlinux.symvers "$o/Module.symvers"
+          make "${makeargs[@]}" drivers/android/binder/rust_binder.ko 2>&1 | tee binder.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: targeted-kbuild
+          path: |
+            *.log
+            out/.config
+            out/rust/kernel.o
+            out/rust/.kernel.o.cmd
+            out/drivers/android/binder/rust_binder.ko
