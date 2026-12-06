@@ -1,6 +1,6 @@
 id=nihilys_lz4p_retention
 name=Nihilys 满血 LZ4P / MEMCOMP 留存调优
-version=v2.3.1 (WebUI · MEMCOMP 取代 zram0 + scene_swappiness 自动解禁 + MGLRU 联动版)
-versionCode=231
+version=v2.5.0 (WebUI · R10 全自动动态融合压缩 + UMMSv2 增强留存版)
+versionCode=250
 author=Nihilys
-description=适配 Xiaomi 17 (6.12.120 R8/R9-MC)：自动识别 MEMCOMP 或 ZRAM 后端；MEMCOMP 内核下自动 swapoff/reset 取代 zram0、启用 R8 Folio 批量编码与 lmkd 无 Swap 保护，并保留 MGLRU×smart_cache 安全联动与 /dev/memcg 分层留存。
+description=适配 Xiaomi 17 (6.12.120 R8/R9-MC/R10)：R10 全自动动态融合压缩（LZ4P-R10 + NEON 结构重排 + ZSTD-L1）、UMMSv2 增强留存、卸载 scene_swappiness 与 WebUI 可开关 UFS 二级回写。

@@ -8,11 +8,14 @@ LOGFILE="$CFGDIR/status.log"
 PROPFILE="$MODDIR/module.prop"
 mkdir -p "$CFGDIR"
 
-# 默认推荐参数（自动兼容 R8 ZRAM 与 R9-MC MEMCOMP 内核）
-PRESET="balanced"
+# 默认推荐参数（v2.4.0 激进保活：配合 UMMSv2 增强留存，打破 70% 内存上限）
+PRESET="aggressive"
 BATCH_ENABLED="Y"
 MEMCOMP_BATCH="Y"
 MEMCOMP_REPLACE_ZRAM="1"
+R10_CODEC_MODE="4"
+MEMCOMP_UFS_SWAP="0"
+MEMCOMP_UFS_SWAP_GB="8"
 MTHP_16K="always"
 MTHP_32K="madvise"
 MTHP_64K="always"
@@ -20,15 +23,15 @@ MTHP_2M="madvise"
 ZRAM_READ_AHEAD_KB="0"
 VM_PAGE_CLUSTER="0"
 MGLRU_ENABLE="1"
-MGLRU_MIN_TTL_MS="500"
+MGLRU_MIN_TTL_MS="100"
 VMA_RA_BOUNDARY="1"
-VM_SWAPPINESS="160"
-MEMCG_APP_SWAP="160"
-MEMCG_FREEZE_SWAP="180"
-MEMCG_CRIT_SWAP="130"
-MEMCG_GAME_SWAP="100"
-VM_VFS_CACHE_PRESSURE="60"
-VM_WATERMARK_SCALE="50"
+VM_SWAPPINESS="200"
+MEMCG_APP_SWAP="200"
+MEMCG_FREEZE_SWAP="200"
+MEMCG_CRIT_SWAP="160"
+MEMCG_GAME_SWAP="120"
+VM_VFS_CACHE_PRESSURE="80"
+VM_WATERMARK_SCALE="37"
 VM_WATERMARK_BOOST="0"
 VM_DIRTY_WRITEBACK="1500"
 VM_STAT_INTERVAL="10"
@@ -36,10 +39,13 @@ SDA_SCHEDULER="keep"
 
 write_default_config() {
   cat > "$CFGFILE" <<'EOF'
-PRESET=balanced
+PRESET=aggressive
 BATCH_ENABLED=Y
 MEMCOMP_BATCH=Y
 MEMCOMP_REPLACE_ZRAM=1
+R10_CODEC_MODE=4
+MEMCOMP_UFS_SWAP=0
+MEMCOMP_UFS_SWAP_GB=8
 MTHP_16K=always
 MTHP_32K=madvise
 MTHP_64K=always
@@ -47,15 +53,15 @@ MTHP_2M=madvise
 ZRAM_READ_AHEAD_KB=0
 VM_PAGE_CLUSTER=0
 MGLRU_ENABLE=1
-MGLRU_MIN_TTL_MS=500
+MGLRU_MIN_TTL_MS=100
 VMA_RA_BOUNDARY=1
-VM_SWAPPINESS=160
-MEMCG_APP_SWAP=160
-MEMCG_FREEZE_SWAP=180
-MEMCG_CRIT_SWAP=130
-MEMCG_GAME_SWAP=100
-VM_VFS_CACHE_PRESSURE=60
-VM_WATERMARK_SCALE=50
+VM_SWAPPINESS=200
+MEMCG_APP_SWAP=200
+MEMCG_FREEZE_SWAP=200
+MEMCG_CRIT_SWAP=160
+MEMCG_GAME_SWAP=120
+VM_VFS_CACHE_PRESSURE=80
+VM_WATERMARK_SCALE=37
 VM_WATERMARK_BOOST=0
 VM_DIRTY_WRITEBACK=1500
 VM_STAT_INTERVAL=10
@@ -70,7 +76,7 @@ fi
 # 仅读取白名单 KEY=VALUE，防止配置文件注入
 while IFS='=' read -r k v; do
   case "$k" in
-    PRESET|BATCH_ENABLED|MEMCOMP_BATCH|MEMCOMP_REPLACE_ZRAM|MTHP_16K|MTHP_32K|MTHP_64K|MTHP_2M|ZRAM_READ_AHEAD_KB|VM_PAGE_CLUSTER|MGLRU_ENABLE|MGLRU_MIN_TTL_MS|VMA_RA_BOUNDARY|VM_SWAPPINESS|MEMCG_APP_SWAP|MEMCG_FREEZE_SWAP|MEMCG_CRIT_SWAP|MEMCG_GAME_SWAP|VM_VFS_CACHE_PRESSURE|VM_WATERMARK_SCALE|VM_WATERMARK_BOOST|VM_DIRTY_WRITEBACK|VM_STAT_INTERVAL|SDA_SCHEDULER)
+    PRESET|BATCH_ENABLED|MEMCOMP_BATCH|MEMCOMP_REPLACE_ZRAM|R10_CODEC_MODE|MEMCOMP_UFS_SWAP|MEMCOMP_UFS_SWAP_GB|MTHP_16K|MTHP_32K|MTHP_64K|MTHP_2M|ZRAM_READ_AHEAD_KB|VM_PAGE_CLUSTER|MGLRU_ENABLE|MGLRU_MIN_TTL_MS|VMA_RA_BOUNDARY|VM_SWAPPINESS|MEMCG_APP_SWAP|MEMCG_FREEZE_SWAP|MEMCG_CRIT_SWAP|MEMCG_GAME_SWAP|VM_VFS_CACHE_PRESSURE|VM_WATERMARK_SCALE|VM_WATERMARK_BOOST|VM_DIRTY_WRITEBACK|VM_STAT_INTERVAL|SDA_SCHEDULER)
       v=$(printf '%s' "$v" | tr -cd 'A-Za-z0-9_-')
       [ -n "$v" ] && eval "$k=\$v"
       ;;
@@ -98,6 +104,9 @@ check_thp() {
 case "$BATCH_ENABLED" in Y|N) ;; *) BATCH_ENABLED="Y" ;; esac
 case "$MEMCOMP_BATCH" in Y|N) ;; *) MEMCOMP_BATCH="Y" ;; esac
 case "$MEMCOMP_REPLACE_ZRAM" in 0|1) ;; *) MEMCOMP_REPLACE_ZRAM="1" ;; esac
+R10_CODEC_MODE=$(clamp "$R10_CODEC_MODE" 0 4 4)
+case "$MEMCOMP_UFS_SWAP" in 0|1) ;; *) MEMCOMP_UFS_SWAP="0" ;; esac
+MEMCOMP_UFS_SWAP_GB=$(clamp "$MEMCOMP_UFS_SWAP_GB" 1 64 8)
 MTHP_16K=$(check_thp "$MTHP_16K" "always")
 MTHP_32K=$(check_thp "$MTHP_32K" "madvise")
 MTHP_64K=$(check_thp "$MTHP_64K" "always")
@@ -145,6 +154,9 @@ log "=== 应用配置 (preset=$PRESET, memcomp=$MC_PRESENT) ==="
 # 1. MEMCOMP 取代 zram0 与 R8 Folio 批量编码
 if [ "$MC_PRESENT" = "1" ]; then
   write_node "$MEMCOMP_BATCH" /sys/module/lz4p_nova/parameters/memcomp_batch_enabled
+  if [ -e /sys/module/lz4p_nova/parameters/codec_mode ]; then
+    write_node "$R10_CODEC_MODE" /sys/module/lz4p_nova/parameters/codec_mode
+  fi
   if [ "$MEMCOMP_REPLACE_ZRAM" = "1" ]; then
     # 彻底下线原厂 zram0，避免双重压缩与带真实 swap 下的 4.8x 尾延迟退化
     if grep -q '/zram0' /proc/swaps 2>/dev/null; then
@@ -180,6 +192,59 @@ if [ "$MC_PRESENT" = "1" ]; then
       chmod 0644 /sys/block/zram0/disksize 2>/dev/null || true
     fi
     write_node "$BATCH_ENABLED" /sys/module/lz4p_nova/parameters/batch_enabled
+  fi
+
+  # 1b. 可选 MEMCOMP UFS 二级回写后端（默认关闭；开启后将极冷压缩块打包落盘到 /data/unencrypted/.nihilys_memcomp.swap）
+  UFS_SWAP_FILE="/data/unencrypted/.nihilys_memcomp.swap"
+  if [ "$MEMCOMP_UFS_SWAP" = "1" ]; then
+    TARGET_BYTES=$(( MEMCOMP_UFS_SWAP_GB * 1073741824 ))
+    CUR_BYTES=0
+    [ -f "$UFS_SWAP_FILE" ] && CUR_BYTES=$(stat -c '%s' "$UFS_SWAP_FILE" 2>/dev/null || echo 0)
+    DIFF_BYTES=$(( CUR_BYTES - TARGET_BYTES ))
+    [ "$DIFF_BYTES" -lt 0 ] && DIFF_BYTES=$(( -DIFF_BYTES ))
+    IS_ACTIVE=0
+    grep -q "$UFS_SWAP_FILE" /proc/swaps 2>/dev/null && IS_ACTIVE=1
+
+    if [ "$IS_ACTIVE" = "1" ] && [ "$DIFF_BYTES" -lt 16777216 ]; then
+      log "memcomp: UFS 二级回写后端已激活 (${MEMCOMP_UFS_SWAP_GB}G)"
+    else
+      if [ "$IS_ACTIVE" = "1" ]; then
+        swapoff "$UFS_SWAP_FILE" 2>/dev/null || log "memcomp: 旧 UFS swapoff 失败（忽略继续）"
+      fi
+      if [ ! -f "$UFS_SWAP_FILE" ] || [ "$DIFF_BYTES" -ge 16777216 ]; then
+        # 检查 /data 剩余空间，至少保留 4 GiB 安全余量
+        AVAIL_KB=$(df -k /data/unencrypted 2>/dev/null | awk 'NR==2 {print $4}')
+        NEED_KB=$(( (MEMCOMP_UFS_SWAP_GB + 4) * 1048576 ))
+        if [ -n "$AVAIL_KB" ] && [ "$AVAIL_KB" -lt "$NEED_KB" ]; then
+          log "memcomp: UFS 空间不足 (可用 ${AVAIL_KB}KB < 需要 ${NEED_KB}KB)，跳过创建二级回写文件"
+        else
+          rm -f "$UFS_SWAP_FILE"
+          if dd if=/dev/zero of="$UFS_SWAP_FILE" bs=16777216 count=$(( MEMCOMP_UFS_SWAP_GB * 64 )) 2>/dev/null; then
+            chmod 0600 "$UFS_SWAP_FILE"
+            mkswap "$UFS_SWAP_FILE" >/dev/null 2>&1 || true
+          else
+            rm -f "$UFS_SWAP_FILE"
+            log "memcomp: 创建 UFS 二级回写文件失败"
+          fi
+        fi
+      fi
+      if [ -f "$UFS_SWAP_FILE" ]; then
+        chmod 0600 "$UFS_SWAP_FILE"
+        if swapon -p 10 "$UFS_SWAP_FILE" 2>/dev/null || swapon "$UFS_SWAP_FILE" 2>/dev/null; then
+          log "memcomp: 已启用 UFS 二级回写后端 (${MEMCOMP_UFS_SWAP_GB}G @ $UFS_SWAP_FILE)"
+        else
+          log "memcomp: UFS swapfile swapon 失败"
+        fi
+      fi
+    fi
+  else
+    if grep -q "$UFS_SWAP_FILE" /proc/swaps 2>/dev/null; then
+      swapoff "$UFS_SWAP_FILE" 2>/dev/null && log "memcomp: 已关闭 UFS 二级回写后端" || log "memcomp: 关闭 UFS swapoff 失败"
+    fi
+    if [ -f "$UFS_SWAP_FILE" ] && ! grep -q "$UFS_SWAP_FILE" /proc/swaps 2>/dev/null; then
+      rm -f "$UFS_SWAP_FILE"
+      log "memcomp: 已清理 UFS 二级回写文件并释放空间"
+    fi
   fi
 else
   write_node "$BATCH_ENABLED" /sys/module/lz4p_nova/parameters/batch_enabled
@@ -270,8 +335,21 @@ if [ "$MC_PRESENT" = "1" ]; then
     printf "MC_ORIG_MB=%.0f MC_COMP_MB=%.0f MC_POOL_MB=%.0f MC_RATIO=%.2f\n",
            orig/1048576, comp/1048576, pool/1048576, (comp>0 ? orig/comp : 0);
   }' /sys/kernel/mm/memcomp/stat 2>/dev/null)"
-  log "生效[MEMCOMP]: alg=$MC_ALG mc_batch=$MC_B zram0=$Z_ACT thp64=$THP64 $LRU_TAG swap=${SWAP_G}/${SWAP_F} memcomp=${MC_ORIG_MB}MB->${MC_COMP_MB}MB(pool=${MC_POOL_MB}MB,${MC_RATIO}x)"
-  DESC="[✅ MEMCOMP(${MC_ALG}|folioBatch=${MC_B}|zram0=${Z_ACT}) | ${LRU_TAG} | swap=${SWAP_G}/${SWAP_F} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.3.1"
+  R10_TAG=""
+  if [ -r /sys/module/lz4p_nova/parameters/codec_mode ]; then
+    R10_M=$(cat /sys/module/lz4p_nova/parameters/codec_mode 2>/dev/null | tr -d '\r\n')
+    case "$R10_M" in
+      0) R10_TAG="R10=极速LZ4P|" ;;
+      1) R10_TAG="R10=纯NEON|" ;;
+      2) R10_TAG="R10=双模平衡|" ;;
+      3) R10_TAG="R10=极限压榨|" ;;
+      *) R10_TAG="R10=全自动|" ;;
+    esac
+  fi
+  UFS_TAG="UFS回写=关"
+  grep -q '/data/unencrypted/.nihilys_memcomp.swap' /proc/swaps 2>/dev/null && UFS_TAG="UFS回写=${MEMCOMP_UFS_SWAP_GB}G"
+  log "生效[MEMCOMP]: alg=$MC_ALG ${R10_TAG}mc_batch=$MC_B zram0=$Z_ACT $UFS_TAG thp64=$THP64 $LRU_TAG swap=${SWAP_G}/${SWAP_F} wsf=${VM_WATERMARK_SCALE} memcomp=${MC_ORIG_MB}MB->${MC_COMP_MB}MB(pool=${MC_POOL_MB}MB,${MC_RATIO}x)"
+  DESC="[✅ MEMCOMP(${R10_TAG}${MC_ALG}|${UFS_TAG}|UMMSv2增强) | ${LRU_TAG} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.5.0"
 else
   ALG=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' /sys/block/zram0/comp_algorithm 2>/dev/null)
   [ -z "$ALG" ] && ALG="unknown"
@@ -284,7 +362,7 @@ else
            orig/1048576, comp/1048576, disk/1073741824, (comp>0 ? orig/comp : 0);
   }')"
   log "生效[ZRAM]: alg=$ALG batch=$BATCH thp64=$THP64 $LRU_TAG swap=${SWAP_G}/${SWAP_F} zram=${ORIG_MB}MB->${COMP_MB}MB(${RATIO}x/${DISK_GB}G)"
-  DESC="[✅ 满血${ALG}(batch=${BATCH}|mTHP16/64=${THP64}) | ${LRU_TAG} | swap=${SWAP_G}/${SWAP_F} | ZRAM ${ORIG_MB}MB→${COMP_MB}MB(${RATIO}x/${DISK_GB}G)] WebUI v2.3.1"
+  DESC="[✅ 满血${ALG}(batch=${BATCH}|mTHP16/64=${THP64}|UMMSv2增强) | ${LRU_TAG} | swap=${SWAP_G}/${SWAP_F} | ZRAM ${ORIG_MB}MB→${COMP_MB}MB(${RATIO}x/${DISK_GB}G)] WebUI v2.4.0"
 fi
 
 if [ -f "$PROPFILE" ]; then

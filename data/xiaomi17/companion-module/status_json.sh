@@ -34,8 +34,39 @@ MC_ALG=""
 MC_BATCH="N"
 MC_ORIG_MB=0; MC_COMP_MB=0; MC_POOL_MB=0; MC_RATIO=0; MC_POOL_EFF=0
 MC_ELIG=0; MC_STARTED=0; MC_ENC=0; MC_COPIED=0; MC_COMMIT=0; MC_FB=0; MC_WALL_NS=0
+MC_UFS_ACTIVE=false; MC_UFS_TOT_MB=0; MC_UFS_USED_MB=0; MC_WB_PAYLOADS=0
+R10_PRESENT=false; R10_MODE=4; R10_TIER=0; R10_AVAIL_PCT=50
+R10_LZ_RAW=0; R10_LZ_XF=0; R10_Z_RAW=0; R10_Z_XF=0; R10_RESCUED=0; R10_SKIP=0
+R10_ENC_LZ_NS=0; R10_ENC_Z_NS=0; R10_DEC_LZ_NS=0; R10_DEC_Z_NS=0
+if [ -r /sys/module/lz4p_nova/parameters/r10_stats ]; then
+  R10_PRESENT=true
+  eval "$(awk '
+    $1=="mode"                 { m=$2+0 }
+    $1=="auto_tier"            { t=$2+0 }
+    $1=="avail_pct"            { ap=$2+0 }
+    $1=="lz4p_raw_pages"       { lr=$2+0 }
+    $1=="lz4p_xform_pages"     { lx=$2+0 }
+    $1=="zstd_raw_pages"       { zr=$2+0 }
+    $1=="zstd_xform_pages"     { zx=$2+0 }
+    $1=="huge_rescued_pages"   { hr=$2+0 }
+    $1=="high_entropy_skips"   { hs=$2+0 }
+    $1=="enc_lz4p_avg_ns"      { el=$2+0 }
+    $1=="enc_zstd_avg_ns"      { ez=$2+0 }
+    $1=="dec_lz4p_avg_ns"      { dl=$2+0 }
+    $1=="dec_zstd_avg_ns"      { dz=$2+0 }
+    END { printf "R10_MODE=%d R10_TIER=%d R10_AVAIL_PCT=%d R10_LZ_RAW=%.0f R10_LZ_XF=%.0f R10_Z_RAW=%.0f R10_Z_XF=%.0f R10_RESCUED=%.0f R10_SKIP=%.0f R10_ENC_LZ_NS=%.0f R10_ENC_Z_NS=%.0f R10_DEC_LZ_NS=%.0f R10_DEC_Z_NS=%.0f\n", m, t, ap, lr, lx, zr, zx, hr, hs, el, ez, dl, dz }
+  ' /sys/module/lz4p_nova/parameters/r10_stats 2>/dev/null)"
+fi
 ZRAM_ACTIVE=false
 grep -q '/zram0' /proc/swaps 2>/dev/null && ZRAM_ACTIVE=true
+if grep -q '/data/unencrypted/.nihilys_memcomp.swap' /proc/swaps 2>/dev/null; then
+  MC_UFS_ACTIVE=true
+  eval "$(awk '$1=="/data/unencrypted/.nihilys_memcomp.swap" { printf "MC_UFS_TOT_MB=%.0f MC_UFS_USED_MB=%.1f\n", $3/1024, $4/1024 }' /proc/swaps 2>/dev/null)"
+fi
+if [ -r /sys/kernel/mm/memcomp/packed_swap_events ]; then
+  MC_WB_PAYLOADS=$(awk '{ for (i=1; i<=NF; i++) if ($i=="writeback_payloads") { print $(i+1)+0; exit } }' /sys/kernel/mm/memcomp/packed_swap_events 2>/dev/null)
+  [ -z "$MC_WB_PAYLOADS" ] && MC_WB_PAYLOADS=0
+fi
 
 if [ -r /sys/kernel/mm/memcomp/compressor ] && [ -r /sys/kernel/mm/memcomp/stat ]; then
   MC_PRESENT=true
@@ -124,19 +155,25 @@ eval "$(awk '
   END { printf "V_PIN=%d V_POUT=%d V_RA=%d V_RF=%d V_OOM=%d\n", pin+0, pout+0, ra+0, rf+0, oom+0 }
 ' /proc/vmstat)"
 
-CFG_PRESET="balanced"
+CFG_PRESET="aggressive"
 CFG_SDA="keep"
 CFG_MC_REP="1"
+CFG_UFS_SWAP="0"
+CFG_UFS_GB="8"
 if [ -f "$CFGFILE" ]; then
   while IFS='=' read -r k v; do
     case "$k" in
       PRESET) CFG_PRESET=$(printf '%s' "$v" | tr -cd 'A-Za-z0-9_-') ;;
       SDA_SCHEDULER) CFG_SDA=$(printf '%s' "$v" | tr -cd 'A-Za-z0-9_-') ;;
       MEMCOMP_REPLACE_ZRAM) CFG_MC_REP=$(printf '%s' "$v" | tr -cd '01') ;;
+      MEMCOMP_UFS_SWAP) CFG_UFS_SWAP=$(printf '%s' "$v" | tr -cd '01') ;;
+      MEMCOMP_UFS_SWAP_GB) CFG_UFS_GB=$(printf '%s' "$v" | tr -cd '0-9') ;;
     esac
   done < "$CFGFILE"
 fi
 [ -z "$CFG_MC_REP" ] && CFG_MC_REP="1"
+[ -z "$CFG_UFS_SWAP" ] && CFG_UFS_SWAP="0"
+[ -z "$CFG_UFS_GB" ] && CFG_UFS_GB="8"
 
 BATCH_PAGES=$(awk -v a="$S16" -v b="$S32" -v c="$S64" 'BEGIN { printf "%.0f", a*4 + b*8 + c*16 }')
 BATCH_FB=$(( F16 + F32 + F64 ))
@@ -163,7 +200,27 @@ cat <<EOF
     "copied_pages": $MC_COPIED,
     "committed_pages": $MC_COMMIT,
     "fallback_pages": $MC_FB,
-    "ns_per_page": $MC_NS_PER_PAGE
+    "ns_per_page": $MC_NS_PER_PAGE,
+    "ufs_swap_cfg": $CFG_UFS_SWAP,
+    "ufs_swap_gb": $CFG_UFS_GB,
+    "ufs_swap_active": $MC_UFS_ACTIVE,
+    "ufs_swap_total_mb": $MC_UFS_TOT_MB,
+    "ufs_swap_used_mb": $MC_UFS_USED_MB,
+    "wb_payloads": $MC_WB_PAYLOADS,
+    "r10_present": $R10_PRESENT,
+    "r10_mode": $R10_MODE,
+    "r10_tier": $R10_TIER,
+    "r10_avail_pct": $R10_AVAIL_PCT,
+    "r10_lz_raw": $R10_LZ_RAW,
+    "r10_lz_xf": $R10_LZ_XF,
+    "r10_z_raw": $R10_Z_RAW,
+    "r10_z_xf": $R10_Z_XF,
+    "r10_rescued": $R10_RESCUED,
+    "r10_skip": $R10_SKIP,
+    "r10_enc_lz_ns": $R10_ENC_LZ_NS,
+    "r10_enc_z_ns": $R10_ENC_Z_NS,
+    "r10_dec_lz_ns": $R10_DEC_LZ_NS,
+    "r10_dec_z_ns": $R10_DEC_Z_NS
   },
   "zram": {
     "alg": "$(json_esc "$ALG")",

@@ -120,15 +120,47 @@
         </label>
       </div>
 
+      <div class="select-grid" id="row-r10-mode" style="display:none;">
+        <div class="sel-item" style="grid-column: 1 / -1;">
+          <label for="cfg-r10-mode">R10 动态融合压缩引擎（免重启实时生效）</label>
+          <select id="cfg-r10-mode">
+            <option value="4" selected>全自动无级变速 (推荐 · 自动按内存压力换挡)</option>
+            <option value="2">固定 · 双模平衡 (易压页 LZ4P / 顽固页 ZSTD-L1)</option>
+            <option value="3">固定 · 极限压榨 (后台全量预变换 + ZSTD-L1)</option>
+            <option value="1">固定 · 纯 NEON 增强 (0 ZSTD · 解压 &lt;2µs)</option>
+            <option value="0">固定 · 极速 LZ4P-R10 (12-bit 哈希 + 32B 边距)</option>
+          </select>
+          <div class="row-d" id="r10-live-desc" style="margin-top:6px;">等待读取 R10 真机实时探针…</div>
+        </div>
+      </div>
+
       <div class="row" id="row-mc-replace">
         <div>
           <div class="row-t">彻底取代 zram0（纯内存 MEMCOMP 模式）</div>
-          <div class="row-d">自动 swapoff/reset zram0 避免双重压缩与 4.8x 尾延迟退化，并同步 lmkd 无 Swap 保护</div>
+          <div class="row-d">自动 swapoff/reset zram0 避免双重压缩，并同步 lmkd 无 Swap 保护</div>
         </div>
         <label class="switch">
           <input type="checkbox" id="cfg-mc-replace" checked />
           <span class="slider"></span>
         </label>
+      </div>
+
+      <div class="row" id="row-mc-ufs">
+        <div>
+          <div class="row-t">MEMCOMP UFS 二级回写后端（实验开关）</div>
+          <div class="row-d" id="ufs-swap-desc">默认关闭（纯内存零闪存损耗）；开启后将极冷压缩块打包落盘到 UFS 提升极限保活</div>
+        </div>
+        <label class="switch">
+          <input type="checkbox" id="cfg-mc-ufs" />
+          <span class="slider"></span>
+        </label>
+      </div>
+
+      <div class="select-grid" id="row-mc-ufs-size">
+        <div class="sel-item">
+          <label for="cfg-mc-ufs-gb">UFS 二级回写容量（自定义 1~64 GiB）</label>
+          <input type="number" id="cfg-mc-ufs-gb" min="1" max="64" step="1" value="8" inputmode="numeric" style="width:100%;padding:8px 10px;border-radius:10px;border:1px solid var(--border,#2d3748);background:var(--bg-soft,#161b26);color:var(--text,#f1f5f9);font-size:14px;box-sizing:border-box;" />
+        </div>
       </div>
 
       <div class="row">

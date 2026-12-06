@@ -23,9 +23,9 @@
     retention: {
       BATCH_ENABLED: "Y", MEMCOMP_BATCH: "Y", MEMCOMP_REPLACE_ZRAM: 1, MTHP_16K: "always", MTHP_32K: "madvise", MTHP_64K: "always", MTHP_2M: "madvise",
       ZRAM_READ_AHEAD_KB: 0, VM_PAGE_CLUSTER: 0,
-      MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 500, VMA_RA_BOUNDARY: 1,
-      VM_SWAPPINESS: 180, MEMCG_APP_SWAP: 180, MEMCG_FREEZE_SWAP: 200, MEMCG_CRIT_SWAP: 140, MEMCG_GAME_SWAP: 100,
-      VM_VFS_CACHE_PRESSURE: 45, VM_WATERMARK_SCALE: 70, VM_DIRTY_WRITEBACK: 1500, SDA_SCHEDULER: "keep"
+      MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 100, VMA_RA_BOUNDARY: 1,
+      VM_SWAPPINESS: 200, MEMCG_APP_SWAP: 200, MEMCG_FREEZE_SWAP: 200, MEMCG_CRIT_SWAP: 160, MEMCG_GAME_SWAP: 120,
+      VM_VFS_CACHE_PRESSURE: 80, VM_WATERMARK_SCALE: 37, VM_DIRTY_WRITEBACK: 1500, SDA_SCHEDULER: "keep"
     },
     gaming: {
       BATCH_ENABLED: "Y", MEMCOMP_BATCH: "Y", MEMCOMP_REPLACE_ZRAM: 1, MTHP_16K: "always", MTHP_32K: "madvise", MTHP_64K: "always", MTHP_2M: "madvise",
@@ -127,9 +127,30 @@
   function renderTelemetry(d, updateControls) {
     const mc = d.memcomp || { present: false };
     $("kernel-ver").textContent = `内核 ${d.kernel || "--"}`;
-    $("brand-badge").textContent = mc.present ? "R9·MC" : "R8";
+    $("brand-badge").textContent = mc.r10_present ? "R10·MC" : (mc.present ? "R9·MC" : "R8");
     $("row-mc-batch").style.display = mc.present ? "" : "none";
+    $("row-r10-mode").style.display = mc.r10_present ? "" : "none";
     $("row-mc-replace").style.display = mc.present ? "" : "none";
+    $("row-mc-ufs").style.display = mc.present ? "" : "none";
+    $("row-mc-ufs-size").style.display = mc.present ? "" : "none";
+    if (mc.r10_present) {
+      const tierNames = ["轻载极速", "中载双模", "高压极限"];
+      const tName = tierNames[mc.r10_tier] || "自动";
+      const totP = (mc.r10_lz_raw || 0) + (mc.r10_lz_xf || 0) + (mc.r10_z_raw || 0) + (mc.r10_z_xf || 0);
+      const zPct = totP > 0 ? (((mc.r10_z_raw + mc.r10_z_xf) * 100.0) / totP).toFixed(1) : "0.0";
+      const xfPct = totP > 0 ? (((mc.r10_lz_xf + mc.r10_z_xf) * 100.0) / totP).toFixed(1) : "0.0";
+      const encLz = ((mc.r10_enc_lz_ns || 0) / 1000.0).toFixed(1);
+      const encZ = ((mc.r10_enc_z_ns || 0) / 1000.0).toFixed(1);
+      const decLz = ((mc.r10_dec_lz_ns || 0) / 1000.0).toFixed(1);
+      const decZ = ((mc.r10_dec_z_ns || 0) / 1000.0).toFixed(1);
+      $("r10-live-desc").textContent =
+        `自动挡位:${tName}(可用${mc.r10_avail_pct}%) · ZSTD占比:${zPct}% · 预变换:${xfPct}% · 救回大页:${mc.r10_rescued} · 实测编/解 LZ4P ${encLz}/${decLz}µs · ZSTD ${encZ}/${decZ}µs`;
+    }
+    if (mc.present) {
+      $("ufs-swap-desc").textContent = mc.ufs_swap_active
+        ? `已挂载 ${mc.ufs_swap_total_mb} MB · 已落盘 ${mc.ufs_swap_used_mb.toFixed(1)} MB · 回写块 ${mc.wb_payloads}`
+        : "默认关闭（纯内存零闪存损耗）；开启后将极冷压缩块打包落盘到 UFS 提升极限保活";
+    }
 
     if (mc.present) {
       $("hero-backend-label").textContent = mc.zram_active ? "MEMCOMP (⚠ zram0 仍活跃)" : "MEMCOMP 内存压缩池 (zram0 已取代)";
@@ -191,6 +212,12 @@
       if (mc.present) {
         $("cfg-mc-batch").checked = mc.batch_enabled === "Y";
         $("cfg-mc-replace").checked = Number(mc.replace_zram) === 1;
+        if (mc.r10_present) {
+          $("cfg-r10-mode").value = String(mc.r10_mode ?? 4);
+        }
+        $("cfg-mc-ufs").checked = Number(mc.ufs_swap_cfg || 0) === 1;
+        const ufsGb = Math.max(1, Math.min(64, parseInt(mc.ufs_swap_gb, 10) || 8));
+        $("cfg-mc-ufs-gb").value = String(ufsGb);
       }
       if (["always", "madvise", "inherit", "never"].includes(d.mthp.k16)) $("cfg-mthp16").value = d.mthp.k16;
       if (["always", "madvise", "inherit", "never"].includes(d.mthp.k32)) $("cfg-mthp32").value = d.mthp.k32;
@@ -243,6 +270,9 @@
       `BATCH_ENABLED=${$("cfg-batch").checked ? "Y" : "N"}`,
       `MEMCOMP_BATCH=${$("cfg-mc-batch").checked ? "Y" : "N"}`,
       `MEMCOMP_REPLACE_ZRAM=${$("cfg-mc-replace").checked ? "1" : "0"}`,
+      `R10_CODEC_MODE=${$("cfg-r10-mode").value}`,
+      `MEMCOMP_UFS_SWAP=${$("cfg-mc-ufs").checked ? "1" : "0"}`,
+      `MEMCOMP_UFS_SWAP_GB=${Math.max(1, Math.min(64, parseInt($("cfg-mc-ufs-gb").value, 10) || 8))}`,
       `MTHP_16K=${$("cfg-mthp16").value}`,
       `MTHP_32K=${$("cfg-mthp32").value}`,
       `MTHP_64K=${$("cfg-mthp64").value}`,
