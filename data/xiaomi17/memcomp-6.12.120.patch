@@ -45954,17 +45954,17 @@ index 6bba86faaa078e1f228c53cc712fd49f73a9b2e5..84f7ca285b5ce6d782a7926bc85f17f5
   * mem_cgroup_swapin_uncharge_swap - uncharge swap slot
   * @entry: the first swap entry for which the pages are charged
 diff --git a/mm/memory.c b/mm/memory.c
-index cd1636b2fe17dfeb23374ae3540395ec5d48943d..254eba30678a597998fac334151532d1efc83b20 100644
+index 201c7a0ddff7c0e9e510a7412627db6b6cd5231c..fee218889ed09a112fc069f1a694ad0aa54b2f06 100644
 --- a/mm/memory.c
 +++ b/mm/memory.c
-@@ -80,6 +80,7 @@
- #include <linux/ptrace.h>
- #include <linux/vmalloc.h>
- #include <linux/sched/sysctl.h>
+@@ -44,6 +44,7 @@
+ #include <linux/mm.h>
+ #include <linux/mm_inline.h>
+ #include <linux/sched/mm.h>
 +#include <linux/memcomp.h>
- 
- #include <trace/events/kmem.h>
- #include <trace/hooks/mm.h>
+ #include <linux/sched/coredump.h>
+ #include <linux/sched/numa_balancing.h>
+ #include <linux/sched/task.h>
 @@ -826,6 +827,29 @@ copy_nonpresent_pte(struct mm_struct *dst_mm, struct mm_struct *src_mm,
  			set_pte_at(src_mm, addr, src_pte, pte);
  		}
