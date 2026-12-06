@@ -53,9 +53,10 @@ jobs:
           test -s common/abi_symbollist.raw
           python3 -c 'import runpy; mods=runpy.run_path("common/modules.bzl")["get_gki_protected_modules_list"]("arm64"); print("\n".join(m.removesuffix(".ko") for m in mods))' > common/protected_module_names_list
           test -s common/protected_module_names_list
+          gzip -dk diagnostic/System.map.gz
           cp diagnostic/vmlinux.symvers "$o/vmlinux.symvers"
           cp diagnostic/vmlinux.symvers "$o/Module.symvers"
-          make "${makeargs[@]}" drivers/android/binder/rust_binder.ko 2>&1 | tee binder.log
+          make "${makeargs[@]}" KBUILD_MIXED_TREE="$PWD/diagnostic" drivers/android/binder/rust_binder.ko 2>&1 | tee binder.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:
