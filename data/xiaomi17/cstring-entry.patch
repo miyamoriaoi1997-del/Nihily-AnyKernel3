@@ -18,6 +18,6 @@
 +
 +/// Converts a borrowed NUL-terminated string using the kernel allocator.
 +#[export_name = "_RNvXsj_NtCsdfZWD8DztAw_6kernel3strNtB5_7CStringINtNtCs3o2tGsuHyou_4core7convert7TryFromRNtB5_4CStrE8try_from"]
-+pub fn nemo_binder_try_from(cstr: &CStr) -> Result<CString, AllocError> {
++pub(crate) fn nemo_binder_try_from(cstr: &CStr) -> Result<CString, AllocError> {
 +    <CString as TryFrom<&CStr>>::try_from(cstr)
 +}
