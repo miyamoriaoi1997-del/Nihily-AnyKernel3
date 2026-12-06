@@ -1,0 +1,29 @@
+name: Localized Rust CRC experiment
+on: [push]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify inputs and install ELF dependencies
+        run: |
+          sha256sum -c inputs.sha256
+          sudo apt-get -q update
+          sudo apt-get -qy install libdw-dev libelf-dev
+          chmod +x gendwarfksyms
+          ldd ./gendwarfksyms
+      - name: Generate versions and compare every export
+        run: |
+          mkdir results
+          for mode in baseline localized; do
+            ./gendwarfksyms --stable --symtypes results/$mode.symtypes $mode.o < nm-input.txt > results/$mode.versions 2> results/$mode.stderr
+          done
+          python3 compare.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: localized-versions
+          path: results/

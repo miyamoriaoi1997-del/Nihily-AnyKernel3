@@ -1,0 +1,46 @@
+[
+    {
+        "function":  "\u003cu64 as core::fmt::LowerHex\u003e::fmt",
+        "target":  "_RNvXs14_NtNtCshBBT4i9RzFA_4core3fmt3numyNtB8_8LowerHex3fmt",
+        "members":  [
+                        "_RNvXs10_NtNtCshBBT4i9RzFA_4core3fmt3numxNtB8_8LowerHex3fmt",
+                        "_RNvXsy_NtNtCshBBT4i9RzFA_4core3fmt3numjNtB7_8LowerHex3fmt",
+                        "_RNvXsu_NtNtCshBBT4i9RzFA_4core3fmt3numiNtB7_8LowerHex3fmt",
+                        "_RNvXs14_NtNtCshBBT4i9RzFA_4core3fmt3numyNtB8_8LowerHex3fmt"
+                    ],
+        "stock":  "d634776d",
+        "r12":  "6d70fa16"
+    },
+    {
+        "function":  "\u003ci64 as core::fmt::Display\u003e::fmt",
+        "target":  "_RNvXs4_NtNtNtCshBBT4i9RzFA_4core3fmt3num3impxNtB9_7Display3fmt",
+        "members":  [
+                        "_RNvXs4_NtNtNtCshBBT4i9RzFA_4core3fmt3num3impxNtB9_7Display3fmt",
+                        "_RNvXs7_NtNtNtCshBBT4i9RzFA_4core3fmt3num3impiNtB9_7Display3fmt"
+                    ],
+        "stock":  "09c510d1",
+        "r12":  "f348ecb4"
+    },
+    {
+        "function":  "\u003cusize as core::fmt::Display\u003e::fmt",
+        "target":  "_RNvXs6_NtNtNtCshBBT4i9RzFA_4core3fmt3num3impjNtB9_7Display3fmt",
+        "members":  [
+                        "_RNvXs5_NtNtNtCshBBT4i9RzFA_4core3fmt3num3impyNtB9_7Display3fmt",
+                        "_RNvXs6_NtNtNtCshBBT4i9RzFA_4core3fmt3num3impjNtB9_7Display3fmt"
+                    ],
+        "stock":  "6d70fa16",
+        "r12":  "d634776d"
+    },
+    {
+        "function":  "\u003cusize as core::fmt::UpperHex\u003e::fmt",
+        "target":  "_RNvXsz_NtNtCshBBT4i9RzFA_4core3fmt3numjNtB7_8UpperHex3fmt",
+        "members":  [
+                        "_RNvXs11_NtNtCshBBT4i9RzFA_4core3fmt3numxNtB8_8UpperHex3fmt",
+                        "_RNvXsz_NtNtCshBBT4i9RzFA_4core3fmt3numjNtB7_8UpperHex3fmt",
+                        "_RNvXsv_NtNtCshBBT4i9RzFA_4core3fmt3numiNtB7_8UpperHex3fmt",
+                        "_RNvXs15_NtNtCshBBT4i9RzFA_4core3fmt3numyNtB8_8UpperHex3fmt"
+                    ],
+        "stock":  "6d70fa16",
+        "r12":  "d634776d"
+    }
+]
