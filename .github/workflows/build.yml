@@ -2180,7 +2180,7 @@ jobs:
           set -eu
           test '${{ inputs.standby_ab_group }}:${{ inputs.xiaomi17_sfi }}:${{ inputs.xiaomi17_lz4p_crypto }}:${{ inputs.xiaomi17_lz4p_default }}' = B-on:true:true:true
           patch="$GITHUB_WORKSPACE/data/xiaomi17/memcomp-6.12.120.patch"
-          echo "cc7835764de9bb677c2caa2d1ddf87a539834d19988b0100b2a74951a7a4abb5  $patch" | sha256sum -c -
+          echo "bf1e9694c78af749323d429d5305a445cc109970475b856995635136641e1868  $patch" | sha256sum -c -
           git apply --check "$patch"
           git apply "$patch"
           sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/memcomp-patch.sha256"
