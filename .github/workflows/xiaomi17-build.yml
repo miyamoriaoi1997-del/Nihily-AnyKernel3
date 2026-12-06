@@ -48,7 +48,7 @@ jobs:
       xiaomi17_lz4p_default: true
       xiaomi17_fast_discard: true
       use_zram: ${{ false }}
-      use_bbg: ${{ false }}
+      use_bbg: true
       use_net_enhance: ${{ true }}
       use_kpm: false
       use_rekernel: ${{ false || false }}
@@ -71,7 +71,7 @@ jobs:
       ksu_mode: ${{ '关闭' }}
       use_nomount: false
       use_zram: ${{ false }}
-      use_bbg: ${{ false }}
+      use_bbg: true
       use_net_enhance: ${{ true }}
       use_rekernel: ${{ false }}
       use_kpm: false
