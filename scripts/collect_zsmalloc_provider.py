@@ -32,7 +32,12 @@ def collect(kernel, destination):
         raise ValueError(f'wrong KMI providers: {rows}')
     mod = source/'mm/zsmalloc.ko'
     symbols = subprocess.check_output(['readelf','--wide','--symbols',str(mod)],text=True)
-    names = {line.split()[-1][10:] for line in symbols.splitlines() if line.split() and line.split()[-1].startswith('__ksymtab_')}
+    # ELF also names the section symbols __ksymtab_gpl and __ksymtab_strings.
+    names = set()
+    for line in symbols.splitlines():
+        fields = line.split()
+        if len(fields) == 8 and fields[3] != 'SECTION' and fields[7].startswith('__ksymtab_'):
+            names.add(fields[7][10:])
     if names != NAMES:
         raise ValueError(f'module export table mismatch: {names}')
     destination.mkdir(parents=True,exist_ok=True)
