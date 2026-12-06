@@ -1,0 +1,143 @@
+diff --git a/mm/huge_memory.c b/mm/huge_memory.c
+index 3466ef3..4d81286 100644
+--- a/mm/huge_memory.c
++++ b/mm/huge_memory.c
+@@ -3998,7 +3998,9 @@ static bool thp_unqueue_used(struct deferred_split *ds_queue,
+ 	bool unqueued = false;
+ 
+ 	spin_lock_irqsave(&ds_queue->split_queue_lock, flags);
+-	if (!folio_test_partially_mapped(folio)) {
++	if (list_empty(&folio->_deferred_list)) {
++		unqueued = true;
++	} else if (!folio_test_partially_mapped(folio)) {
+ 		list_del_init(&folio->_deferred_list);
+ 		ds_queue->split_queue_len--;
+ 		unqueued = true;
+diff --git a/mm/memcomp/folio.h b/mm/memcomp/folio.h
+index 99ef0d5..1b1aa7c 100644
+--- a/mm/memcomp/folio.h
++++ b/mm/memcomp/folio.h
+@@ -158,6 +158,20 @@ mc16_release_folio_reclaim(struct folio *folio, struct mem_cgroup *target_memcg)
+ 		folio->swap.val = 0;
+ 		return true;
+ 	}
++	if (!folio_test_anon(folio)) {
++		/*
++		 * Shmem cache-store transport (token > 0) has no MC16_F_OWNER
++		 * record: shmem_writepage() already published the xarray entry
++		 * and cleared folio->mapping before stashing the token here.
++		 */
++		if (!folio_test_swapbacked(folio) || folio_test_large(folio) ||
++		    folio_mapped(folio) || folio_mapping(folio) ||
++		    folio_test_lru(folio) || folio_maybe_dma_pinned(folio) ||
++		    !folio_ref_freeze(folio, 1))
++			return false;
++		folio->swap.val = 0;
++		return true;
++	}
+ 	if (!mc16_folio_geometry(folio, &token, &nr) ||
+ 	    folio_mapped(folio) || folio_mapping(folio) ||
+ 	    folio_test_lru(folio) || folio_maybe_dma_pinned(folio))
+diff --git a/mm/shmem.c b/mm/shmem.c
+index 6c4b126..5e2f28a 100644
+--- a/mm/shmem.c
++++ b/mm/shmem.c
+@@ -2364,20 +2364,15 @@ static int shmem_swapin_folio(struct inode *inode, pgoff_t index,
+ 		struct memcomp_ref mc_ref = { };
+ 		unsigned long token = swp_offset(swap);
+ 
+-		if (!shmem_confirm_swap(mapping, index, swap))
++		if (shmem_confirm_swap(mapping, index, swap) < 0)
+ 			return -EEXIST;
+ 		/* Keep the source identity stable across allocation and charge. */
+ 		if (token && !memcomp_load_folio_pin(token, &mc_ref))
+ 			return -EEXIST;
+-		error = shmem_inode_acct_blocks(inode, 1);
+-		if (error) {
+-			error = -ENOSPC;
+-			goto mc_put;
+-		}
+ 		folio = shmem_alloc_folio(gfp, 0, info, index);
+ 		if (!folio) {
+ 			error = -ENOMEM;
+-			goto mc_unacct;
++			goto mc_put;
+ 		}
+ 		__folio_set_locked(folio);
+ 		__folio_set_swapbacked(folio);
+@@ -2389,7 +2384,7 @@ static int shmem_swapin_folio(struct inode *inode, pgoff_t index,
+ 			mem_cgroup_charge(folio, fault_mm, gfp & GFP_RECLAIM_MASK);
+ 		if (error)
+ 			goto mc_folio;
+-		if (!shmem_confirm_swap(mapping, index, swap)) {
++		if (shmem_confirm_swap(mapping, index, swap) < 0) {
+ 			error = -EEXIST;
+ 			goto mc_folio;
+ 		}
+@@ -2398,7 +2393,7 @@ static int shmem_swapin_folio(struct inode *inode, pgoff_t index,
+ 			memcomp_load_folio_zero(folio);
+ 		if (error) {
+ 			if (error == -EAGAIN ||
+-			    !shmem_confirm_swap(mapping, index, swap))
++			    shmem_confirm_swap(mapping, index, swap) < 0)
+ 				error = -EEXIST;
+ 			goto mc_folio;
+ 		}
+@@ -2414,7 +2409,7 @@ static int shmem_swapin_folio(struct inode *inode, pgoff_t index,
+ 		if (error)
+ 			goto mc_folio;
+ 
+-		shmem_recalc_inode(inode, 1, -1);
++		shmem_recalc_inode(inode, 0, -1);
+ 		trace_android_vh_shmem_mod_swapped(folio->mapping, -1);
+ 		if (sgp == SGP_WRITE)
+ 			folio_mark_accessed(folio);
+@@ -2430,8 +2425,6 @@ static int shmem_swapin_folio(struct inode *inode, pgoff_t index,
+ mc_folio:
+ 		folio_unlock(folio);
+ 		folio_put(folio);
+-mc_unacct:
+-		shmem_inode_unacct_blocks(inode, 1);
+ mc_put:
+ 		memcomp_load_folio_abort(&mc_ref);
+ 		return error;
+diff --git a/mm/userfaultfd.c b/mm/userfaultfd.c
+index 0d44678..1f94ca1 100644
+--- a/mm/userfaultfd.c
++++ b/mm/userfaultfd.c
+@@ -1916,6 +1916,8 @@ ssize_t move_pages(struct userfaultfd_ctx *ctx, unsigned long dst_start,
+ 		pmd_t dst_pmdval;
+ 		unsigned long step_size;
+ 
++		err = 0;
++
+ 		/*
+ 		 * Below works because anonymous area would not have a
+ 		 * transparent huge PUD. If file-backed support is added,
+diff --git a/mm/vmscan.c b/mm/vmscan.c
+index 1c4d2bd..6d5db56 100644
+--- a/mm/vmscan.c
++++ b/mm/vmscan.c
+@@ -3521,7 +3521,22 @@ static int get_swappiness(struct lruvec *lruvec, struct scan_control *sc)
+ #endif
+ 		return 0;
+ 
++#ifdef CONFIG_MEMCOMP
++	{
++		int orig_swappiness = swappiness;
++
++		trace_android_vh_tune_swappiness(&swappiness);
++		/*
++		 * Guard against vendor hooks (e.g. scene_swappiness) zeroing
++		 * swappiness when SwapTotal == 0 while memcomp is active.
++		 */
++		if (memcomp_available() && !total_swap_pages &&
++		    orig_swappiness > 0 && swappiness == 0)
++			swappiness = orig_swappiness;
++	}
++#else
+ 	trace_android_vh_tune_swappiness(&swappiness);
++#endif
+ 
+ 	return swappiness;
+ }

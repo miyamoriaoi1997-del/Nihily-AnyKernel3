@@ -1049,7 +1049,7 @@ jobs:
             AK3_NAME="${AK3_NAME}-UFS-UNMAP-experimental"
           fi
           if [[ "$NIHILYS_MEMCOMP" = true ]]; then
-            AK3_NAME="${AK3_NAME}-MEMCOMP-LZ4P-R9"
+            AK3_NAME="${AK3_NAME}-MEMCOMP-LZ4P-R9v2"
           elif [ "${{ inputs.xiaomi17_lz4p_default }}" = true ]; then
             AK3_NAME="${AK3_NAME}-LZ4P-default"
           elif [ "${{ inputs.xiaomi17_lz4p_crypto }}" = true ]; then
@@ -2220,6 +2220,18 @@ jobs:
           git apply --reverse --check "$patch"
           sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/memcomp-private-allocator.sha256"
 
+      - name: Apply Nihilys R9-MC v2 stability and shmem fixes
+        if: env.NIHILYS_MEMCOMP == 'true'
+        working-directory: ${{ env.KERNEL_ROOT }}/common
+        run: |
+          set -eu
+          patch="$GITHUB_WORKSPACE/data/xiaomi17/memcomp-r9v2-fixes.patch"
+          echo "6bec8bd69fc8b34eabd0c25f42ca1a05ffe84adf960775fc4b556a1e0c630a54  $patch" | sha256sum -c -
+          git apply --check --whitespace=error "$patch"
+          git apply --whitespace=error "$patch"
+          git apply --reverse --check "$patch"
+          sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/memcomp-r9v2-fixes.sha256"
+
       - name: 编译内核
         id: compile_kernel
         env:
@@ -2729,6 +2741,7 @@ jobs:
             build-logs/memcomp-folio-batch-patch.sha256
             build-logs/memcomp-private-transport.sha256
             build-logs/memcomp-private-allocator.sha256
+            build-logs/memcomp-r9v2-fixes.sha256
             build-logs/xiaomi17-vip-patch.sha256
 
       - name: Collect existing module version intermediates

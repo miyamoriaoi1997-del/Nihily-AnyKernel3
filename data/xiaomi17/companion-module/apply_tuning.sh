@@ -155,9 +155,25 @@ if [ "$MC_PRESENT" = "1" ]; then
       write_node "1" /sys/block/zram0/reset
       chmod 0444 /sys/block/zram0/disksize 2>/dev/null || true
     fi
-    # 防止 Android lmkd 因 SwapTotal=0 误判无交换空间而提前杀后台
-    setprop persist.device_config.lmkd_native.swap_free_low_percentage 0 2>/dev/null || true
-    setprop ro.lmk.swap_free_low_percentage 0 2>/dev/null || true
+    # 卸载小米原厂 scene_swappiness：其 free_swap_threshold=25600 会在 SwapTotal=0 时将 swappiness 强行置 0，导致 kswapd/直接回收完全跳过匿名页
+    if [ -d /sys/module/scene_swappiness ]; then
+      for _try in 1 2 3; do
+        rmmod scene_swappiness 2>/dev/null && break
+        sleep 0.2
+      done
+      if [ ! -d /sys/module/scene_swappiness ]; then
+        log "memcomp: 已卸载 scene_swappiness（解除 SwapTotal=0 强制置零 swappiness 限制）"
+      else
+        log "memcomp: 警告 scene_swappiness 卸载失败"
+      fi
+    fi
+    # 防止 Android lmkd 因 SwapTotal=0 误判无交换空间而提前杀后台（仅在值非 0 时写入，避免重复触发 lmkd --reinit）
+    if [ "$(getprop persist.device_config.lmkd_native.swap_free_low_percentage 2>/dev/null)" != "0" ]; then
+      setprop persist.device_config.lmkd_native.swap_free_low_percentage 0 2>/dev/null || true
+    fi
+    if [ "$(getprop ro.lmk.swap_free_low_percentage 2>/dev/null)" != "0" ]; then
+      setprop ro.lmk.swap_free_low_percentage 0 2>/dev/null || true
+    fi
     write_node "N" /sys/module/lz4p_nova/parameters/batch_enabled
   else
     if [ -e /sys/block/zram0/disksize ]; then
@@ -255,7 +271,7 @@ if [ "$MC_PRESENT" = "1" ]; then
            orig/1048576, comp/1048576, pool/1048576, (comp>0 ? orig/comp : 0);
   }' /sys/kernel/mm/memcomp/stat 2>/dev/null)"
   log "生效[MEMCOMP]: alg=$MC_ALG mc_batch=$MC_B zram0=$Z_ACT thp64=$THP64 $LRU_TAG swap=${SWAP_G}/${SWAP_F} memcomp=${MC_ORIG_MB}MB->${MC_COMP_MB}MB(pool=${MC_POOL_MB}MB,${MC_RATIO}x)"
-  DESC="[✅ MEMCOMP(${MC_ALG}|folioBatch=${MC_B}|zram0=${Z_ACT}) | ${LRU_TAG} | swap=${SWAP_G}/${SWAP_F} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.3"
+  DESC="[✅ MEMCOMP(${MC_ALG}|folioBatch=${MC_B}|zram0=${Z_ACT}) | ${LRU_TAG} | swap=${SWAP_G}/${SWAP_F} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.3.1"
 else
   ALG=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' /sys/block/zram0/comp_algorithm 2>/dev/null)
   [ -z "$ALG" ] && ALG="unknown"
@@ -268,7 +284,7 @@ else
            orig/1048576, comp/1048576, disk/1073741824, (comp>0 ? orig/comp : 0);
   }')"
   log "生效[ZRAM]: alg=$ALG batch=$BATCH thp64=$THP64 $LRU_TAG swap=${SWAP_G}/${SWAP_F} zram=${ORIG_MB}MB->${COMP_MB}MB(${RATIO}x/${DISK_GB}G)"
-  DESC="[✅ 满血${ALG}(batch=${BATCH}|mTHP16/64=${THP64}) | ${LRU_TAG} | swap=${SWAP_G}/${SWAP_F} | ZRAM ${ORIG_MB}MB→${COMP_MB}MB(${RATIO}x/${DISK_GB}G)] WebUI v2.3"
+  DESC="[✅ 满血${ALG}(batch=${BATCH}|mTHP16/64=${THP64}) | ${LRU_TAG} | swap=${SWAP_G}/${SWAP_F} | ZRAM ${ORIG_MB}MB→${COMP_MB}MB(${RATIO}x/${DISK_GB}G)] WebUI v2.3.1"
 fi
 
 if [ -f "$PROPFILE" ]; then
