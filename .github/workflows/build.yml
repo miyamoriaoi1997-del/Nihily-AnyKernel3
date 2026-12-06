@@ -163,8 +163,8 @@ jobs:
     timeout-minutes: ${{ inputs.mlgo_oryon1 && 300 || 90 }}
 
     env:
-      NEMO_R12: ${{ github.ref_name == 'exp-nemo-plain-r12' || github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' }}
-      MEMCOMP_EXPERIMENT: ${{ github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' }}
+      NEMO_R12: ${{ github.ref_name == 'exp-nemo-plain-r12' || github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' || github.ref_name == 'experiment/nemo-r12-memcomp-private-zs' }}
+      MEMCOMP_EXPERIMENT: ${{ github.ref_name == 'experiment/nemo-r12-memcomp-lz4p' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' || github.ref_name == 'experiment/nemo-r12-memcomp-private-zs' }}
       CCACHE_COMPILERCHECK: "%compiler% -dumpmachine; %compiler% -dumpversion"
       CCACHE_NOHASHDIR: "true"
       CCACHE_HARDLINK: "true"
@@ -2198,7 +2198,7 @@ jobs:
           PY
 
       - name: Apply Nova anonymous folio batch after both producer and codec are installed
-        if: github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private'
+        if: github.ref_name == 'experiment/nemo-r12-memcomp-folio-batch' || github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' || github.ref_name == 'experiment/nemo-r12-memcomp-private-zs'
         working-directory: ${{ env.KERNEL_ROOT }}/common
         run: |
           set -eu
@@ -2209,7 +2209,7 @@ jobs:
           sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/folio-batch-patch.sha256"
 
       - name: Keep memcomp transport bits in swap-private storage
-        if: github.ref_name == 'experiment/nemo-r12-memcomp-folio-private'
+        if: github.ref_name == 'experiment/nemo-r12-memcomp-folio-private' || github.ref_name == 'experiment/nemo-r12-memcomp-private-zs'
         working-directory: ${{ env.KERNEL_ROOT }}/common
         run: |
           set -eu
@@ -2219,6 +2219,18 @@ jobs:
           git apply --whitespace=error "$patch"
           git apply --reverse --check "$patch"
           sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/private-transport.sha256"
+
+      - name: Build memcomp with an isolated allocator
+        if: github.ref_name == 'experiment/nemo-r12-memcomp-private-zs'
+        working-directory: ${{ env.KERNEL_ROOT }}/common
+        run: |
+          set -eu
+          patch="$GITHUB_WORKSPACE/data/xiaomi17/memcomp-private-zs.patch"
+          echo "aa1b068511be22a35284b6c47c5cb87cc221e3dcfcd421e2fb38e8d866c1fade  $patch" | sha256sum -c -
+          git apply --check --whitespace=error "$patch"
+          git apply --whitespace=error "$patch"
+          git apply --reverse --check "$patch"
+          sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/private-allocator.sha256"
 
       - name: 编译内核
         id: compile_kernel
@@ -2329,6 +2341,9 @@ jobs:
                     bash common/scripts/config --file "$FRAG" --enable SWAP --disable ZRAM --disable ZSWAP \
                       --enable ZSMALLOC --enable MEMCOMP --enable MEMCOMP_DEBUG_STATS \
                       --set-str MEMCOMP_DEFAULT_COMPRESSOR lz4p || exit 1
+                    if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs ]]; then
+                      bash common/scripts/config --file "$FRAG" --enable MEMCOMP_PRIVATE_ZS --disable ZSMALLOC || exit 1
+                    fi
                   fi
                   if [ "${{ inputs.xiaomi17_fast_discard }}" = true ]; then
                     bash common/scripts/config --file "$FRAG" --enable NOVA_UFS_FAST_DISCARD
@@ -2451,7 +2466,17 @@ jobs:
                     grep -Fx 'CONFIG_NOVA_CRYPTO_LZ4P=y' "$LOG_DIR/standby-effective.config" || exit 1
                     if [[ "$MEMCOMP_EXPERIMENT" = true ]]; then
                       config="$LOG_DIR/standby-effective.config"
-                      for option in SWAP ZSMALLOC MEMCOMP MEMCOMP_DEBUG_STATS; do
+                      allocator=ZSMALLOC
+                      if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs ]]; then
+                        allocator=MEMCOMP_PRIVATE_ZS
+                        if grep -Eq '^CONFIG_ZSMALLOC=[ym]$' "$config"; then exit 1; fi
+                        grep -Fx 'CONFIG_MODVERSIONS=y' "$config" || exit 1
+                        grep -Fx 'CONFIG_MODULE_SIG=y' "$config" || exit 1
+                        grep -Fx 'CONFIG_MODULE_SIG_PROTECT=y' "$config" || exit 1
+                        grep -Fx 'CONFIG_CFI_CLANG=y' "$config" || exit 1
+                        if grep -Eq '^CONFIG_(MODULE_FORCE_LOAD|CFI_PERMISSIVE)=y$' "$config"; then exit 1; fi
+                      fi
+                      for option in SWAP "$allocator" MEMCOMP MEMCOMP_DEBUG_STATS; do
                         grep -Fx "CONFIG_${option}=y" "$config" || exit 1
                       done
                       for option in ZRAM ZSWAP; do
@@ -2552,15 +2577,18 @@ jobs:
           cp "$KERNEL_ROOT/bazel-bin/common/kernel_aarch64/Image" memcomp-result/Image
           cp build-logs/standby-effective.config memcomp-result/effective.config
           cp build-logs/memcomp-patch.sha256 memcomp-result/
-          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-batch || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-private ]]; then
+          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-batch || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-private || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs ]]; then
             grep -Fx 'CONFIG_KERNEL_MODE_NEON=y' memcomp-result/effective.config
             for marker in memcomp_batch_stats memcomp_batch_enabled committed_copied_pages; do
               LC_ALL=C grep -aFq "$marker" memcomp-result/Image
             done
             cp build-logs/folio-batch-patch.sha256 memcomp-result/
           fi
-          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-private ]]; then
+          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-folio-private || "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs ]]; then
             cp build-logs/private-transport.sha256 memcomp-result/
+          fi
+          if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs ]]; then
+            cp build-logs/private-allocator.sha256 memcomp-result/
           fi
           cd memcomp-result
           sha256sum Image effective.config > SHA256SUMS
