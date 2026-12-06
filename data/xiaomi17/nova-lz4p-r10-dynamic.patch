@@ -1009,7 +1009,7 @@ index 341a44a..3fe850d 100644
 +MODULE_DESCRIPTION("Nihilys R10 Full-Auto Dynamic Fusion LZ4P+NEON+ZSTD Crypto API");
  MODULE_ALIAS_CRYPTO("lz4p");
 diff --git a/crypto/lz4p/lz4p-batch-encode.inc b/crypto/lz4p/lz4p-batch-encode.inc
-index 8803073..d53d70a 100644
+index 8803073..c436faa 100644
 --- a/crypto/lz4p/lz4p-batch-encode.inc
 +++ b/crypto/lz4p/lz4p-batch-encode.inc
 @@ -1,14 +1,13 @@
@@ -1019,7 +1019,7 @@ index 8803073..d53d70a 100644
 - * 64B-aligned output staging buffer, and resident disjoint page inputs.
 - * pages[i].len == PAGE_SIZE signals an incompressible page directly to
 - * zram0 without copying 4 KiB literals or re-running single-page codec. */
-+ * one private 32 KiB hash workspace, monotonic epoch_base, 64B-aligned
++ * one private 16 KiB hash workspace, monotonic epoch_base, 64B-aligned
 + * fixed-stride output staging buffer (16 * (PAGE_SIZE + 64)), and resident
 + * disjoint page inputs. All compressed pages carry the 1-byte R10 header
 + * NIHILYS_TAG_LZ4P_RAW (0xA0) for unified decoding across all R10 modes. */
@@ -1110,7 +1110,7 @@ index 24ad989..e259efb 100644
  	atomic64_add(ktime_get_ns() - wall, &nova_mc_stats[NOVA_MC_WALL]);
  	for (i = 0; i < nr; i++)
 diff --git a/crypto/lz4p/lz4p.h b/crypto/lz4p/lz4p.h
-index b4ba8d7..e1f1d80 100644
+index b4ba8d7..a38bf16 100644
 --- a/crypto/lz4p/lz4p.h
 +++ b/crypto/lz4p/lz4p.h
 @@ -6,16 +6,41 @@
@@ -1123,7 +1123,7 @@ index b4ba8d7..e1f1d80 100644
  
  #define LZ4P_MEM_COMPRESS	LZ4_MEM_COMPRESS
 -#define LZ4P_HASH_ENTRIES	1024U
-+#define LZ4P_HASH_ENTRIES	4096U
++#define LZ4P_HASH_ENTRIES	2048U
  #define LZ4P_HASH_ENTRY_SIZE	8U
  #define LZ4P_HASH_MEM_SIZE	(LZ4P_HASH_ENTRIES * LZ4P_HASH_ENTRY_SIZE)
  #define LZ4P_EPOCH_STRIDE_GAP	0x10008U
@@ -1157,7 +1157,7 @@ index b4ba8d7..e1f1d80 100644
  
  int LZ4P_compress_fast_epoch(const void *source, void *dest, int inputSize,
 diff --git a/crypto/lz4p/lz4p_constants.h b/crypto/lz4p/lz4p_constants.h
-index 37e9dcb..eb255cf 100644
+index 37e9dcb..53b077d 100644
 --- a/crypto/lz4p/lz4p_constants.h
 +++ b/crypto/lz4p/lz4p_constants.h
 @@ -5,14 +5,14 @@
@@ -1166,8 +1166,8 @@ index 37e9dcb..eb255cf 100644
  
 -/* Tunables */
 -#define LZ4_COMPRESS_HASH_BITS 10
-+/* Tunables (Nihilys R10: 12-bit 32KiB L1d hash + 32B tight encode margin) */
-+#define LZ4_COMPRESS_HASH_BITS 12
++/* Tunables (Nihilys R10: 11-bit 16KiB L1d hash == LZ4_MEM_COMPRESS + 32B tight encode margin) */
++#define LZ4_COMPRESS_HASH_BITS 11
  #define LZ4_COMPRESS_HASH_ENTRIES (1 << LZ4_COMPRESS_HASH_BITS)
  #define LZ4_COMPRESS_HASH_MULTIPLY 2654435761U
  #define LZ4_COMPRESS_HASH_SHIFT (32 - LZ4_COMPRESS_HASH_BITS)

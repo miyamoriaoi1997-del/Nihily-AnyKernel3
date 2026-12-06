@@ -2238,7 +2238,7 @@ jobs:
         run: |
           set -eu
           patch="$GITHUB_WORKSPACE/data/xiaomi17/nova-lz4p-r10-dynamic.patch"
-          echo "78362e2c786f2ffb9c3c76c5291396b62b80116dc99e993de7c0fc17c3fb0e63  $patch" | sha256sum -c -
+          echo "67acf34ac7b664ac2cdb7a64e336b2545697203b406da9d4836deb154c782b0e  $patch" | sha256sum -c -
           git apply --check --whitespace=error "$patch"
           git apply --whitespace=error "$patch"
           git apply --reverse --check "$patch"
