@@ -1,4 +1,4 @@
-name: Nihilys6.12.120
+name: Nihilys6.12.120-memcomp
 permissions:
   contents: write
   actions: write
@@ -32,7 +32,7 @@ on:
 
 jobs:
   build-custom-kernel:
-    name: Nihilys6.12.120 · SukiSU-Nova + SUSFS
+    name: Nihilys6.12.120-memcomp · SukiSU-Nova + SUSFS
     needs: [get-ksu-manager]
     # 管理器任务成功后再开始内核构建。
     if: ${{ success() }}

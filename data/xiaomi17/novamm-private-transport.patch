@@ -1,0 +1,204 @@
+--- a/include/linux/swap.h
++++ b/include/linux/swap.h
+@@ -308,10 +308,6 @@
+ 	unsigned int	max;		/* extent of the swap_map */
+ 	unsigned char *swap_map;	/* vmalloc'ed array of usage counts */
+ 	unsigned long *zeromap;		/* kvmalloc'ed bitmap to track zero pages */
+-#ifdef CONFIG_MEMCOMP
+-	/* One bit per swap offset: 32 KiB for 1 GiB at 4 KiB/page. */
+-	unsigned long *memcomp_transport;
+-#endif
+ 	struct swap_cluster_info *cluster_info; /* cluster info. Only for SSD */
+ 	struct list_head free_clusters; /* free clusters list */
+ 	struct list_head full_clusters; /* full clusters list */
+@@ -365,11 +361,19 @@
+ };
+ 
+ #ifdef CONFIG_MEMCOMP
++/* Both bitmaps are allocated and published together. si->max stays
++ * fixed until swapoff drains users and the last scan.
++ */
++static inline unsigned long *swap_memcomp_transport_map(struct swap_info_struct *si)
++{
++	return si->zeromap + BITS_TO_LONGS((unsigned long)si->max);
++}
++
+ /* The caller keeps the device alive and owns the allocated swap slot. */
+ static inline void swap_memcomp_transport_set(struct swap_info_struct *si,
+ 					      unsigned long offset)
+ {
+-	set_bit(offset, si->memcomp_transport);
++	set_bit(offset, swap_memcomp_transport_map(si));
+ }
+ 
+ static inline void swap_memcomp_transport_clear(struct swap_info_struct *si,
+@@ -380,19 +384,17 @@
+ 
+ 	/* Adjacent slots can be freed concurrently under different cluster locks. */
+ 	for (i = 0; i < nr; i++)
+-		clear_bit(offset + i, si->memcomp_transport);
++		clear_bit(offset + i, swap_memcomp_transport_map(si));
+ }
+ 
+ /* A locked swapcache folio holds SWAP_HAS_CACHE, so the bit is stable. */
+ static inline bool swap_memcomp_transport_test(struct swap_info_struct *si,
+ 					       unsigned long offset)
+ {
+-	return test_bit(offset, si->memcomp_transport);
+-}
+-
+-/* Only an inactive device may allocate or release its transport bitmap. */
+-int swap_memcomp_transport_alloc(struct swap_info_struct *si);
+-void swap_memcomp_transport_free(struct swap_info_struct *si);
++	return test_bit(offset, swap_memcomp_transport_map(si));
++}
++
++unsigned long *swap_memcomp_alloc_maps(unsigned int max);
+ #endif
+ 
+ static inline swp_entry_t page_swap_entry(struct page *page)
+--- a/mm/memcomp/tests/transport_test.h
++++ b/mm/memcomp/tests/transport_test.h
+@@ -7,7 +7,10 @@
+ #ifdef CONFIG_SWAP
+ static void mc16_test_transport_cleanup(void *data)
+ {
+-	swap_memcomp_transport_free(data);
++	struct swap_info_struct *si = data;
++
++	kvfree(si->zeromap);
++	si->zeromap = NULL;
+ }
+ 
+ /* Exercise the same allocation and bit operations as swapon/reclaim/free. */
+@@ -22,7 +25,8 @@
+ 	si->max = max;
+ 	if (kunit_add_action_or_reset(test, mc16_test_transport_cleanup, si))
+ 		return NULL;
+-	if (swap_memcomp_transport_alloc(si))
++	si->zeromap = swap_memcomp_alloc_maps(si->max);
++	if (!si->zeromap)
+ 		return NULL;
+ 	return si;
+ }
+@@ -34,12 +38,22 @@
+ 
+ 	si = mc16_test_transport_info(test, last + 1);
+ 	KUNIT_ASSERT_NOT_NULL(test, si);
+-	KUNIT_EXPECT_TRUE(test, bitmap_empty(si->memcomp_transport, si->max));
++	KUNIT_EXPECT_TRUE(test, bitmap_empty(swap_memcomp_transport_map(si), si->max));
++	set_bit(last, si->zeromap);
+ 	swap_memcomp_transport_set(si, 1);
++	KUNIT_EXPECT_FALSE(test, swap_memcomp_transport_test(si, last));
++	KUNIT_EXPECT_FALSE(test, test_bit(1, si->zeromap));
+ 	swap_memcomp_transport_set(si, last);
+ 	KUNIT_EXPECT_TRUE(test, swap_memcomp_transport_test(si, 1));
+ 	KUNIT_EXPECT_TRUE(test, swap_memcomp_transport_test(si, last));
+ 	KUNIT_EXPECT_FALSE(test, swap_memcomp_transport_test(si, 2));
++	clear_bit(last, si->zeromap);
++	KUNIT_EXPECT_TRUE(test, swap_memcomp_transport_test(si, last));
++	set_bit(last, si->zeromap);
++	swap_memcomp_transport_clear(si, last, 1);
++	KUNIT_EXPECT_TRUE(test, test_bit(last, si->zeromap));
++	KUNIT_EXPECT_FALSE(test, swap_memcomp_transport_test(si, last));
++	swap_memcomp_transport_set(si, last);
+ 
+ 	swap_memcomp_transport_clear(si, 1, 1);
+ 	KUNIT_EXPECT_FALSE(test, swap_memcomp_transport_test(si, 1));
+@@ -50,10 +64,11 @@
+ 	KUNIT_EXPECT_FALSE(test, swap_memcomp_transport_test(si, 1));
+ 
+ 	/* Teardown and reactivation of the same device start with an empty map. */
+-	swap_memcomp_transport_free(si);
+-	KUNIT_EXPECT_PTR_EQ(test, si->memcomp_transport, NULL);
+-	KUNIT_ASSERT_EQ(test, swap_memcomp_transport_alloc(si), 0);
+-	KUNIT_EXPECT_TRUE(test, bitmap_empty(si->memcomp_transport, si->max));
++	mc16_test_transport_cleanup(si);
++	KUNIT_EXPECT_PTR_EQ(test, si->zeromap, NULL);
++	si->zeromap = swap_memcomp_alloc_maps(si->max);
++	KUNIT_ASSERT_NOT_NULL(test, si->zeromap);
++	KUNIT_EXPECT_TRUE(test, bitmap_empty(swap_memcomp_transport_map(si), si->max));
+ }
+ 
+ static void memcomp_test_transport_bitmap_range(struct kunit *test)
+@@ -108,7 +123,7 @@
+ 	KUNIT_EXPECT_TRUE(test, swap_memcomp_transport_test(si, si->max - 1));
+ 	KUNIT_EXPECT_FALSE(test, swap_memcomp_transport_test(si, si->max - 2));
+ 	swap_memcomp_transport_clear(si, si->max - 1, 1);
+-	KUNIT_EXPECT_TRUE(test, bitmap_empty(si->memcomp_transport, si->max));
++	KUNIT_EXPECT_TRUE(test, bitmap_empty(swap_memcomp_transport_map(si), si->max));
+ }
+ #endif /* CONFIG_SWAP */
+ #endif /* _MM_MEMCOMP_TESTS_TRANSPORT_TEST_H */
+--- a/mm/swapfile.c
++++ b/mm/swapfile.c
+@@ -963,18 +963,11 @@
+ }
+ 
+ #ifdef CONFIG_MEMCOMP
+-int swap_memcomp_transport_alloc(struct swap_info_struct *si)
+-{
+-	/* Use virtual fallback for large swap areas, just like zeromap. */
+-	si->memcomp_transport = kvcalloc(BITS_TO_LONGS((unsigned long)si->max),
+-					 sizeof(unsigned long), GFP_KERNEL);
+-	return si->memcomp_transport ? 0 : -ENOMEM;
+-}
+-
+-void swap_memcomp_transport_free(struct swap_info_struct *si)
+-{
+-	kvfree(si->memcomp_transport);
+-	si->memcomp_transport = NULL;
++unsigned long *swap_memcomp_alloc_maps(unsigned int max)
++{
++	/* One word-aligned bitmap each for zero pages and transport slots. */
++	return kvcalloc(BITS_TO_LONGS((unsigned long)max),
++			2 * sizeof(unsigned long), GFP_KERNEL);
+ }
+ #endif
+ 
+@@ -2947,10 +2940,6 @@
+ 	p->cluster_next_cpu = NULL;
+ 	vfree(swap_map);
+ 	kvfree(zeromap);
+-#ifdef CONFIG_MEMCOMP
+-	/* Device users and scans have drained; SWP_USED still prevents reuse. */
+-	swap_memcomp_transport_free(p);
+-#endif
+ 	kvfree(cluster_info);
+ 	/* Destroy swap account information */
+ 	swap_cgroup_swapoff(p->type);
+@@ -3565,19 +3554,17 @@
+ 	 * Use kvmalloc_array instead of bitmap_zalloc as the allocation order might
+ 	 * be above MAX_PAGE_ORDER incase of a large swap file.
+ 	 */
++#ifdef CONFIG_MEMCOMP
++	zeromap = swap_memcomp_alloc_maps(si->max);
++#else
+ 	zeromap = kvmalloc_array(BITS_TO_LONGS(maxpages), sizeof(long),
+ 				    GFP_KERNEL | __GFP_ZERO);
++#endif
+ 	if (!zeromap) {
+ 		error = -ENOMEM;
+ 		goto bad_swap_unlock_inode;
+ 	}
+ 
+-#ifdef CONFIG_MEMCOMP
+-	/* si->max is final; allocate before enable_swap_info publishes the device. */
+-	error = swap_memcomp_transport_alloc(si);
+-	if (error)
+-		goto bad_swap_unlock_inode;
+-#endif
+ 
+ 	if (si->bdev && bdev_stable_writes(si->bdev))
+ 		si->flags |= SWP_STABLE_WRITES;
+@@ -3686,10 +3673,6 @@
+ 	inode = NULL;
+ 	destroy_swap_extents(si);
+ 	swap_cgroup_swapoff(si->type);
+-#ifdef CONFIG_MEMCOMP
+-	/* Clear the pointer before flags allow alloc_swap_info to reuse this si. */
+-	swap_memcomp_transport_free(si);
+-#endif
+ 	spin_lock(&swap_lock);
+ 	si->swap_file = NULL;
+ 	si->flags = 0;

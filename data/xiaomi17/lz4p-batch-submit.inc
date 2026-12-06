@@ -26,7 +26,7 @@ static u8 nova_outputs[16 * PAGE_SIZE] __aligned(64);
 static u8 nova_hash[LZ4P_HASH_MEM_SIZE] __aligned(64);
 static u32 nova_epoch_base;
 static unsigned int nova_count;
-static bool nova_batch_enabled = true;
+static bool nova_batch_enabled = !IS_ENABLED(CONFIG_MEMCOMP);
 module_param_named(batch_enabled, nova_batch_enabled, bool, 0644);
 
 bool nova_lz4p_begin(struct bio *bio)

@@ -14,28 +14,28 @@
 
   const PRESETS = {
     balanced: {
-      BATCH_ENABLED: "Y", MTHP_16K: "always", MTHP_32K: "madvise", MTHP_64K: "always", MTHP_2M: "madvise",
+      BATCH_ENABLED: "Y", MEMCOMP_BATCH: "Y", MEMCOMP_REPLACE_ZRAM: 1, MTHP_16K: "always", MTHP_32K: "madvise", MTHP_64K: "always", MTHP_2M: "madvise",
       ZRAM_READ_AHEAD_KB: 0, VM_PAGE_CLUSTER: 0,
       MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 500, VMA_RA_BOUNDARY: 1,
       VM_SWAPPINESS: 160, MEMCG_APP_SWAP: 160, MEMCG_FREEZE_SWAP: 180, MEMCG_CRIT_SWAP: 130, MEMCG_GAME_SWAP: 100,
       VM_VFS_CACHE_PRESSURE: 60, VM_WATERMARK_SCALE: 50, VM_DIRTY_WRITEBACK: 1500, SDA_SCHEDULER: "keep"
     },
     retention: {
-      BATCH_ENABLED: "Y", MTHP_16K: "always", MTHP_32K: "madvise", MTHP_64K: "always", MTHP_2M: "madvise",
+      BATCH_ENABLED: "Y", MEMCOMP_BATCH: "Y", MEMCOMP_REPLACE_ZRAM: 1, MTHP_16K: "always", MTHP_32K: "madvise", MTHP_64K: "always", MTHP_2M: "madvise",
       ZRAM_READ_AHEAD_KB: 0, VM_PAGE_CLUSTER: 0,
       MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 500, VMA_RA_BOUNDARY: 1,
       VM_SWAPPINESS: 180, MEMCG_APP_SWAP: 180, MEMCG_FREEZE_SWAP: 200, MEMCG_CRIT_SWAP: 140, MEMCG_GAME_SWAP: 100,
       VM_VFS_CACHE_PRESSURE: 45, VM_WATERMARK_SCALE: 70, VM_DIRTY_WRITEBACK: 1500, SDA_SCHEDULER: "keep"
     },
     gaming: {
-      BATCH_ENABLED: "Y", MTHP_16K: "always", MTHP_32K: "madvise", MTHP_64K: "always", MTHP_2M: "madvise",
+      BATCH_ENABLED: "Y", MEMCOMP_BATCH: "Y", MEMCOMP_REPLACE_ZRAM: 1, MTHP_16K: "always", MTHP_32K: "madvise", MTHP_64K: "always", MTHP_2M: "madvise",
       ZRAM_READ_AHEAD_KB: 0, VM_PAGE_CLUSTER: 0,
       MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 500, VMA_RA_BOUNDARY: 1,
       VM_SWAPPINESS: 120, MEMCG_APP_SWAP: 120, MEMCG_FREEZE_SWAP: 160, MEMCG_CRIT_SWAP: 100, MEMCG_GAME_SWAP: 60,
       VM_VFS_CACHE_PRESSURE: 75, VM_WATERMARK_SCALE: 45, VM_DIRTY_WRITEBACK: 1500, SDA_SCHEDULER: "keep"
     },
     stock: {
-      BATCH_ENABLED: "Y", MTHP_16K: "never", MTHP_32K: "never", MTHP_64K: "never", MTHP_2M: "inherit",
+      BATCH_ENABLED: "Y", MEMCOMP_BATCH: "N", MEMCOMP_REPLACE_ZRAM: 0, MTHP_16K: "never", MTHP_32K: "never", MTHP_64K: "never", MTHP_2M: "inherit",
       ZRAM_READ_AHEAD_KB: 128, VM_PAGE_CLUSTER: 0,
       MGLRU_ENABLE: 0, MGLRU_MIN_TTL_MS: 500, VMA_RA_BOUNDARY: 0,
       VM_SWAPPINESS: 100, MEMCG_APP_SWAP: 100, MEMCG_FREEZE_SWAP: 60, MEMCG_CRIT_SWAP: 100, MEMCG_GAME_SWAP: 100,
@@ -100,6 +100,8 @@
 
   function fillFormFromPreset(p, name) {
     $("cfg-batch").checked = p.BATCH_ENABLED === "Y";
+    $("cfg-mc-batch").checked = (p.MEMCOMP_BATCH || "Y") === "Y";
+    $("cfg-mc-replace").checked = Number(p.MEMCOMP_REPLACE_ZRAM ?? 1) === 1;
     $("cfg-mthp16").value = p.MTHP_16K;
     $("cfg-mthp32").value = p.MTHP_32K;
     $("cfg-mthp64").value = p.MTHP_64K;
@@ -123,18 +125,41 @@
   }
 
   function renderTelemetry(d, updateControls) {
+    const mc = d.memcomp || { present: false };
     $("kernel-ver").textContent = `内核 ${d.kernel || "--"}`;
-    $("zram-alg").textContent = d.zram.alg || "--";
-    $("zram-orig").textContent = d.zram.orig_mb.toFixed(1);
-    $("zram-disk").textContent = d.zram.disk_gb.toFixed(0);
-    $("zram-ratio").textContent = `${d.zram.ratio.toFixed(2)}x`;
-    $("zram-bar").style.width = `${Math.min(100, Math.max(1.5, d.zram.util_pct))}%`;
-    $("zram-pool").textContent = `${d.zram.pool_mb.toFixed(1)} MB`;
-    $("zram-util").textContent = `${d.zram.util_pct.toFixed(1)}%`;
-    $("mem-avail").textContent = `${(d.meminfo.avail_mb / 1024).toFixed(2)} GB`;
+    $("brand-badge").textContent = mc.present ? "R9·MC" : "R8";
+    $("row-mc-batch").style.display = mc.present ? "" : "none";
+    $("row-mc-replace").style.display = mc.present ? "" : "none";
 
-    $("batch-pages").textContent = `${d.mthp.batch_pages} 页`;
-    $("batch-detail").textContent = `16K:${d.mthp.swpout_16k} · 32K:${d.mthp.swpout_32k} · 64K:${d.mthp.swpout_64k} (回退:${d.mthp.fallback})`;
+    if (mc.present) {
+      $("hero-backend-label").textContent = mc.zram_active ? "MEMCOMP (⚠ zram0 仍活跃)" : "MEMCOMP 内存压缩池 (zram0 已取代)";
+      $("zram-alg").textContent = `${mc.compressor || "lz4p"}`;
+      $("zram-orig").textContent = mc.orig_mb.toFixed(1);
+      $("hero-unit").innerHTML = `MB 逻辑 (压缩后 ${mc.comp_mb.toFixed(1)} MB)`;
+      $("zram-ratio").textContent = `${mc.ratio.toFixed(2)}x`;
+      const memPct = d.meminfo.total_mb > 0 ? (mc.pool_mb * 100.0 / d.meminfo.total_mb) : 0;
+      $("zram-bar").style.width = `${Math.min(100, Math.max(2, memPct * 2.5))}%`;
+      $("zram-pool").textContent = `${mc.pool_mb.toFixed(1)} MB`;
+      $("hero-mid-lbl").textContent = "池实效比";
+      $("zram-util").textContent = `${mc.pool_eff.toFixed(2)}x`;
+      $("batch-title").textContent = "R8 Folio 批处理提交";
+      $("batch-pages").textContent = `${mc.committed_pages} 页`;
+      $("batch-detail").textContent = `批次:${mc.started_batches}/${mc.eligible_batches} · 编码:${mc.encoded_pages} · ${mc.ns_per_page}ns/页`;
+    } else {
+      $("hero-backend-label").textContent = "ZRAM 实时利用率";
+      $("zram-alg").textContent = d.zram.alg || "--";
+      $("zram-orig").textContent = d.zram.orig_mb.toFixed(1);
+      $("hero-unit").innerHTML = `MB / <span id="zram-disk">${d.zram.disk_gb.toFixed(0)}</span> GiB`;
+      $("zram-ratio").textContent = `${d.zram.ratio.toFixed(2)}x`;
+      $("zram-bar").style.width = `${Math.min(100, Math.max(1.5, d.zram.util_pct))}%`;
+      $("zram-pool").textContent = `${d.zram.pool_mb.toFixed(1)} MB`;
+      $("hero-mid-lbl").textContent = "利用率";
+      $("zram-util").textContent = `${d.zram.util_pct.toFixed(1)}%`;
+      $("batch-title").textContent = "NEON 批量换出";
+      $("batch-pages").textContent = `${d.mthp.batch_pages} 页`;
+      $("batch-detail").textContent = `16K:${d.mthp.swpout_16k} · 32K:${d.mthp.swpout_32k} · 64K:${d.mthp.swpout_64k} (回退:${d.mthp.fallback})`;
+    }
+    $("mem-avail").textContent = `${(d.meminfo.avail_mb / 1024).toFixed(2)} GB`;
     const scTag = d.mm.smart_cache === 0
       ? (d.mm.smart_cache_locked ? "smart_cache:0(已锁)" : "smart_cache:0")
       : `smart_cache:${d.mm.smart_cache}(原厂)`;
@@ -150,7 +175,11 @@
       el.textContent = text;
       el.className = `chip ${cls}`;
     };
-    setChip("chip-batch", `LZ4P Batch ${d.zram.batch_enabled}`, d.zram.batch_enabled === "Y" ? "ok" : "warn");
+    if (mc.present) {
+      setChip("chip-batch", `MC FolioBatch ${mc.batch_enabled}`, mc.batch_enabled === "Y" ? "ok" : "warn");
+    } else {
+      setChip("chip-batch", `LZ4P Batch ${d.zram.batch_enabled}`, d.zram.batch_enabled === "Y" ? "ok" : "warn");
+    }
     setChip("chip-sfi", `sda:${d.system.sda_sched} SFI=${d.system.sfi_tag_limit}`, d.system.sfi_tag_limit === "1" ? "ok" : "");
     setChip("chip-net", `${d.system.tcp_cc}/${d.system.qdisc}`, d.system.tcp_cc === "bbr" ? "ok" : "");
     setChip("chip-bbg", d.system.bbg ? "BBG 已激活" : "BBG 未开", d.system.bbg ? "ok" : "warn");
@@ -159,6 +188,10 @@
 
     if (updateControls && !dirty) {
       $("cfg-batch").checked = d.zram.batch_enabled === "Y";
+      if (mc.present) {
+        $("cfg-mc-batch").checked = mc.batch_enabled === "Y";
+        $("cfg-mc-replace").checked = Number(mc.replace_zram) === 1;
+      }
       if (["always", "madvise", "inherit", "never"].includes(d.mthp.k16)) $("cfg-mthp16").value = d.mthp.k16;
       if (["always", "madvise", "inherit", "never"].includes(d.mthp.k32)) $("cfg-mthp32").value = d.mthp.k32;
       if (["always", "madvise", "inherit", "never"].includes(d.mthp.k64)) $("cfg-mthp64").value = d.mthp.k64;
@@ -208,6 +241,8 @@
     const lines = [
       `PRESET=${currentPreset}`,
       `BATCH_ENABLED=${$("cfg-batch").checked ? "Y" : "N"}`,
+      `MEMCOMP_BATCH=${$("cfg-mc-batch").checked ? "Y" : "N"}`,
+      `MEMCOMP_REPLACE_ZRAM=${$("cfg-mc-replace").checked ? "1" : "0"}`,
       `MTHP_16K=${$("cfg-mthp16").value}`,
       `MTHP_32K=${$("cfg-mthp32").value}`,
       `MTHP_64K=${$("cfg-mthp64").value}`,

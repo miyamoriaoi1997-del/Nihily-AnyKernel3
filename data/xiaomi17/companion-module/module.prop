@@ -1,6 +1,6 @@
 id=nihilys_lz4p_retention
-name=Nihilys 满血 LZ4P 与后台留存调优
-version=v2.2 (WebUI · MGLRU 安全联动版)
-versionCode=220
+name=Nihilys 满血 LZ4P / MEMCOMP 留存调优
+version=v2.3 (WebUI · MEMCOMP 取代 zram0 + MGLRU 联动版)
+versionCode=230
 author=Nihilys
-description=适配 Xiaomi 17 (6.12.120 R7)：可视化 WebUI 控制台，支持满血 MGLRU 安全开关（开启自动锁定 smart_cache=0 解除 zram.ko 拦截，关闭自动 100% 恢复原厂）、mTHP 16K/64K 批量 LZ4P 与 /dev/memcg 分层留存。
+description=适配 Xiaomi 17 (6.12.120 R8/R9-MC)：自动识别 MEMCOMP 或 ZRAM 后端；MEMCOMP 内核下自动 swapoff/reset 取代 zram0、启用 R8 Folio 批量编码与 lmkd 无 Swap 保护，并保留 MGLRU×smart_cache 安全联动与 /dev/memcg 分层留存。

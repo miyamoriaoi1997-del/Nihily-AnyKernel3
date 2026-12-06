@@ -4,7 +4,7 @@
 ### AnyKernel setup
 # global properties
 properties() { '
-kernel.string=Nihilys 6.12.120 R8 (Xiaomi 17 · Full LZ4P-R8 + WebUI)
+kernel.string=Nihilys 6.12.120 R9-MC (Xiaomi 17 · MEMCOMP + Full LZ4P-R8 + WebUI v2.3)
 do.devicecheck=0
 do.modules=0
 do.systemless=0
@@ -60,7 +60,7 @@ fi
 
 # 内置伴生模块自动安装（刷完内核后自动刷入，失败绝不影响内核刷写结果）
 install_companion_module() {
-    local mod_zip="$PWD/companion/nihilys-xiaomi17-lz4p-retention-v2.2-webui.zip"
+    local mod_zip="$PWD/companion/nihilys-xiaomi17-lz4p-retention-v2.3-webui.zip"
     local installed=0
     local tmp_zip="/data/local/tmp/_nihilys_companion_install.zip"
     local tmp_log="/tmp/_nihilys_mod_install.log"
@@ -72,7 +72,7 @@ install_companion_module() {
 
     ui_print " "
     ui_print "=========================================="
-    ui_print "  正在自动安装内置伴生调优模块 (WebUI v2.2 MGLRU安全联动版)"
+    ui_print "  正在自动安装内置伴生调优模块 (WebUI v2.3 MEMCOMP取代zram0 + MGLRU安全联动版)"
     ui_print "=========================================="
 
     # 路径 1：KernelSU / SukiSU-Nova 运行态正式安装（联动 NoMount 等元模块）
@@ -125,7 +125,7 @@ install_companion_module() {
 install_companion_module || true
 
 ui_print " "
-ui_print "Nihilys 6.12.120 R8 (Xiaomi 17) 刷入完成！"
-ui_print "- 内核特性: 满血 LZ4P-R8 (epoch_base免清零/kmalloc工作区/L1d紧凑批处理/noprfm解码) + KPM + NoMount + BBG + SFI4 + ADIOS + BBR/FQ-CoDel"
-ui_print "- 伴生模块: 满血 LZ4P & MGLRU 安全联动 WebUI v2.2（重启后在模块页点 WebUI 实时调参）"
+ui_print "Nihilys 6.12.120 R9-MC [MEMCOMP实验版] (Xiaomi 17) 刷入完成！"
+ui_print "- 内核特性: nakixii/memcomp (无块设备压缩 + 私有zsmalloc零ABI冲突) + 满血 LZ4P-R8 Folio批处理 + KPM + NoMount + BBG + SFI4 + ADIOS + BBR/FQ-CoDel"
+ui_print "- 伴生模块: WebUI v2.3（开机自动 swapoff/reset 取代 zram0 + lmkd 无 Swap 保护 + 实时 MEMCOMP/FolioBatch 监控）"
 ui_print " "

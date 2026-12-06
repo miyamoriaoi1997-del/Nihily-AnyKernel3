@@ -1,5 +1,5 @@
 #!/system/bin/sh
-# 为 WebUI 提供单次高速 JSON 快照（约 30ms 完成）
+# 为 WebUI v2.3 提供单次高速 JSON 快照（同时支持 ZRAM 与 MEMCOMP 内核）
 
 CFGFILE="/data/adb/nihilys_retention/config.env"
 
@@ -27,6 +27,40 @@ F32=$(read_val /sys/kernel/mm/transparent_hugepage/hugepages-32kB/stats/swpout_f
 F64=$(read_val /sys/kernel/mm/transparent_hugepage/hugepages-64kB/stats/swpout_fallback); [ -z "$F64" ] && F64=0
 ZRA=$(read_val /sys/block/zram0/queue/read_ahead_kb); [ -z "$ZRA" ] && ZRA=0
 PC=$(read_val /proc/sys/vm/page-cluster); [ -z "$PC" ] && PC=0
+
+# MEMCOMP 状态与 R8 Folio Batch 统计
+MC_PRESENT=false
+MC_ALG=""
+MC_BATCH="N"
+MC_ORIG_MB=0; MC_COMP_MB=0; MC_POOL_MB=0; MC_RATIO=0; MC_POOL_EFF=0
+MC_ELIG=0; MC_STARTED=0; MC_ENC=0; MC_COPIED=0; MC_COMMIT=0; MC_FB=0; MC_WALL_NS=0
+ZRAM_ACTIVE=false
+grep -q '/zram0' /proc/swaps 2>/dev/null && ZRAM_ACTIVE=true
+
+if [ -r /sys/kernel/mm/memcomp/compressor ] && [ -r /sys/kernel/mm/memcomp/stat ]; then
+  MC_PRESENT=true
+  MC_ALG=$(read_val /sys/kernel/mm/memcomp/compressor)
+  MC_BATCH=$(read_val /sys/module/lz4p_nova/parameters/memcomp_batch_enabled)
+  [ -z "$MC_BATCH" ] && MC_BATCH="N"
+  eval "$(awk 'NF>=3 {
+    orig=$1+0; comp=$2+0; pool=$3+0;
+    printf "MC_ORIG_MB=%.1f MC_COMP_MB=%.1f MC_POOL_MB=%.1f MC_RATIO=%.2f MC_POOL_EFF=%.2f\n",
+           orig/1048576, comp/1048576, pool/1048576,
+           (comp>0 ? orig/comp : 0), (pool>0 ? orig/pool : 0);
+  }' /sys/kernel/mm/memcomp/stat 2>/dev/null)"
+  if [ -r /sys/module/lz4p_nova/parameters/memcomp_batch_stats ]; then
+    eval "$(awk '
+      $1=="eligible_batches"       { el=$2+0 }
+      $1=="started_batches"        { st=$2+0 }
+      $1=="encoded_pages"          { en=$2+0 }
+      $1=="copied_pages"           { cp=$2+0 }
+      $1=="committed_copied_pages" { cm=$2+0 }
+      $1=="sync_fallback_pages"    { fb=$2+0 }
+      $1=="encode_wall_ns"         { wn=$2+0 }
+      END { printf "MC_ELIG=%.0f MC_STARTED=%.0f MC_ENC=%.0f MC_COPIED=%.0f MC_COMMIT=%.0f MC_FB=%.0f MC_WALL_NS=%.0f\n", el, st, en, cp, cm, fb, wn }
+    ' /sys/module/lz4p_nova/parameters/memcomp_batch_stats 2>/dev/null)"
+  fi
+fi
 
 MGLRU=$(read_val /sys/kernel/mm/lru_gen/enabled)
 TTL=$(read_val /sys/kernel/mm/lru_gen/min_ttl_ms); [ -z "$TTL" ] && TTL=0
@@ -90,25 +124,47 @@ eval "$(awk '
   END { printf "V_PIN=%d V_POUT=%d V_RA=%d V_RF=%d V_OOM=%d\n", pin+0, pout+0, ra+0, rf+0, oom+0 }
 ' /proc/vmstat)"
 
-# 读取已保存的 config.env
 CFG_PRESET="balanced"
 CFG_SDA="keep"
+CFG_MC_REP="1"
 if [ -f "$CFGFILE" ]; then
   while IFS='=' read -r k v; do
     case "$k" in
       PRESET) CFG_PRESET=$(printf '%s' "$v" | tr -cd 'A-Za-z0-9_-') ;;
       SDA_SCHEDULER) CFG_SDA=$(printf '%s' "$v" | tr -cd 'A-Za-z0-9_-') ;;
+      MEMCOMP_REPLACE_ZRAM) CFG_MC_REP=$(printf '%s' "$v" | tr -cd '01') ;;
     esac
   done < "$CFGFILE"
 fi
+[ -z "$CFG_MC_REP" ] && CFG_MC_REP="1"
 
 BATCH_PAGES=$(awk -v a="$S16" -v b="$S32" -v c="$S64" 'BEGIN { printf "%.0f", a*4 + b*8 + c*16 }')
 BATCH_FB=$(( F16 + F32 + F64 ))
+MC_NS_PER_PAGE=$(awk -v w="$MC_WALL_NS" -v e="$MC_ENC" 'BEGIN { printf "%.0f", (e>0 ? w/e : 0) }')
 
 cat <<EOF
 {
   "kernel": "$(json_esc "$KVER")",
   "preset": "$(json_esc "$CFG_PRESET")",
+  "memcomp": {
+    "present": $MC_PRESENT,
+    "compressor": "$(json_esc "$MC_ALG")",
+    "batch_enabled": "$(json_esc "$MC_BATCH")",
+    "replace_zram": $CFG_MC_REP,
+    "zram_active": $ZRAM_ACTIVE,
+    "orig_mb": $MC_ORIG_MB,
+    "comp_mb": $MC_COMP_MB,
+    "pool_mb": $MC_POOL_MB,
+    "ratio": $MC_RATIO,
+    "pool_eff": $MC_POOL_EFF,
+    "eligible_batches": $MC_ELIG,
+    "started_batches": $MC_STARTED,
+    "encoded_pages": $MC_ENC,
+    "copied_pages": $MC_COPIED,
+    "committed_pages": $MC_COMMIT,
+    "fallback_pages": $MC_FB,
+    "ns_per_page": $MC_NS_PER_PAGE
+  },
   "zram": {
     "alg": "$(json_esc "$ALG")",
     "batch_enabled": "$(json_esc "$BATCH")",
