@@ -13,6 +13,22 @@ on:
         description: Enable the SFI4 MLGO register allocation experiment
         type: boolean
         default: false
+      use_kpm:
+        description: Enable SukiSU-Nova in-kernel KPM
+        type: boolean
+        default: true
+      use_nomount:
+        description: Enable NoMount VFS path redirection subsystem
+        type: boolean
+        default: true
+      use_bbg:
+        description: Enable Baseband-guard (BBG) LSM protection
+        type: boolean
+        default: true
+      use_net_enhance:
+        description: Enable Network enhancement (BBR / IPSet / Qdisc / WireGuard / CIFS)
+        type: boolean
+        default: true
 
 jobs:
   build-custom-kernel:
@@ -48,11 +64,11 @@ jobs:
       xiaomi17_lz4p_default: true
       xiaomi17_fast_discard: true
       use_zram: ${{ false }}
-      use_bbg: ${{ false }}
-      use_net_enhance: ${{ true }}
-      use_kpm: false
+      use_bbg: ${{ inputs.use_bbg }}
+      use_net_enhance: ${{ inputs.use_net_enhance }}
+      use_kpm: ${{ inputs.use_kpm }}
       use_rekernel: ${{ false || false }}
-      use_nomount: false
+      use_nomount: ${{ inputs.use_nomount }}
       cve_2026_43499_patch: ${{ false }}
       supp_op: ${{ false || false }}
       enable_susfs: ${{ '关闭' != '禁用SUSFS' && '关闭' != '禁用KSU' }}
@@ -69,12 +85,12 @@ jobs:
       kernelsu_variant: ${{ 'SukiSU-Nova' }}
       build_channel: ${{ '正式 (Release)' }}
       ksu_mode: ${{ '关闭' }}
-      use_nomount: false
+      use_nomount: ${{ inputs.use_nomount }}
       use_zram: ${{ false }}
-      use_bbg: ${{ false }}
-      use_net_enhance: ${{ true }}
+      use_bbg: ${{ inputs.use_bbg }}
+      use_net_enhance: ${{ inputs.use_net_enhance }}
       use_rekernel: ${{ false }}
-      use_kpm: false
+      use_kpm: ${{ inputs.use_kpm }}
       cve_2026_43499_patch: ${{ false }}
       droidspaces: ${{ startsWith('off', '678') && '678' || startsWith('off', '123') && '123' || startsWith('off', '345') && '345' || 'off' }}
       droidspaces_ntsync: ${{ contains('off', 'NTSync') }}

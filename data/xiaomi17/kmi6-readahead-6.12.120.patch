@@ -19,46 +19,245 @@ index b3fdfd8..3139874 100644
  
  #define VM_READAHEAD_PAGES	(SZ_128K / PAGE_SIZE)
 diff --git a/mm/filemap.c b/mm/filemap.c
-index ba001a9..3066866 100644
+index ba001a9..9567516 100644
 --- a/mm/filemap.c
 +++ b/mm/filemap.c
-@@ -3322,9 +3322,6 @@ static struct file *do_sync_mmap_readahead(struct vm_fault *vmf)
- 	if (skip)
+@@ -3313,6 +3313,7 @@ static struct file *do_sync_mmap_readahead(struct vm_fault *vmf)
+ 	DEFINE_RA_MMAP_MISS(ra);
+ 	struct address_space *mapping = file->f_mapping;
+ 	DEFINE_READAHEAD(ractl, file, ra, mapping, vmf->pgoff);
++	pgoff_t max_index = ULONG_MAX;
+ 	struct file *fpin = NULL;
+ 	unsigned long vm_flags = vmf->vma->vm_flags;
+ 	unsigned short mmap_miss;
+@@ -3323,7 +3324,7 @@ static struct file *do_sync_mmap_readahead(struct vm_fault *vmf)
  		return fpin;
  
--	if (is_vma_readahead_boundary_enabled())
+ 	if (is_vma_readahead_boundary_enabled())
 -		ractl._max_index = vmf->vma->vm_pgoff + vma_data_pages(vmf->vma) - 1;
--
++		max_index = vmf->vma->vm_pgoff + vma_data_pages(vmf->vma) - 1;
+ 
  #ifdef CONFIG_TRANSPARENT_HUGEPAGE
  	/* Use the readahead code, even if readahead is disabled */
- 	if ((vm_flags & VM_HUGEPAGE) && HPAGE_PMD_ORDER <= MAX_PAGECACHE_ORDER) {
-@@ -3455,8 +3452,6 @@ static struct file *do_async_mmap_readahead(struct vm_fault *vmf,
- 		WRITE_ONCE(ra_mmap_miss->mmap_miss, --mmap_miss);
+@@ -3339,7 +3340,7 @@ static struct file *do_sync_mmap_readahead(struct vm_fault *vmf)
+ 			ra->size *= 2;
+ 		ra->async_size = HPAGE_PMD_NR;
+ 		ra_mmap_miss->order = HPAGE_PMD_ORDER;
+-		page_cache_ra_order(&ractl, ra);
++		page_cache_ra_order_bounded(&ractl, ra, max_index);
+ 		return fpin;
+ 	}
+ #endif
+@@ -3357,7 +3358,7 @@ static struct file *do_sync_mmap_readahead(struct vm_fault *vmf)
+ 		fpin = maybe_unlock_mmap_for_io(vmf, fpin);
+ 		trace_android_vh_page_cache_readahead_start(file, vmf->pgoff,
+ 				ra->ra_pages, true);
+-		page_cache_sync_ra(&ractl, ra->ra_pages);
++		page_cache_sync_ra_bounded(&ractl, ra->ra_pages, max_index);
+ 		trace_android_vh_page_cache_readahead_end(file, vmf->pgoff);
+ 		return fpin;
+ 	}
+@@ -3421,7 +3422,7 @@ static struct file *do_sync_mmap_readahead(struct vm_fault *vmf)
+ 	trace_android_vh_page_cache_readahead_start(file, vmf->pgoff,
+ 			ra->size, true);
+ 	trace_android_vh_customize_ractl(&ractl, ra, vmf->vma, false);
+-	page_cache_ra_order(&ractl, ra);
++	page_cache_ra_order_bounded(&ractl, ra, max_index);
+ 	trace_android_vh_page_cache_readahead_end(file, vmf->pgoff);
+ 	return fpin;
+ }
+@@ -3438,6 +3439,7 @@ static struct file *do_async_mmap_readahead(struct vm_fault *vmf,
+ 	struct file_ra_state *ra = &file->f_ra;
+ 	DEFINE_RA_MMAP_MISS(ra);
+ 	DEFINE_READAHEAD(ractl, file, ra, file->f_mapping, vmf->pgoff);
++	pgoff_t max_index = ULONG_MAX;
+ 	struct file *fpin = NULL;
+ 	unsigned short mmap_miss;
+ 	bool skip = false;
+@@ -3456,11 +3458,11 @@ static struct file *do_async_mmap_readahead(struct vm_fault *vmf,
  
  	if (folio_test_readahead(folio)) {
--		if (is_vma_readahead_boundary_enabled())
+ 		if (is_vma_readahead_boundary_enabled())
 -			ractl._max_index = vmf->vma->vm_pgoff + vma_data_pages(vmf->vma) - 1;
++			max_index = vmf->vma->vm_pgoff + vma_data_pages(vmf->vma) - 1;
  		fpin = maybe_unlock_mmap_for_io(vmf, fpin);
  		trace_android_vh_page_cache_readahead_start(file, vmf->pgoff,
  				ra->ra_pages, false);
+-		page_cache_async_ra(&ractl, folio, ra->ra_pages);
++		page_cache_async_ra_bounded(&ractl, folio, ra->ra_pages, max_index);
+ 		trace_android_vh_page_cache_readahead_end(file, vmf->pgoff);
+ 	}
+ 	return fpin;
+diff --git a/mm/internal.h b/mm/internal.h
+index 780cd8f..1581ae0 100644
+--- a/mm/internal.h
++++ b/mm/internal.h
+@@ -1603,4 +1603,12 @@ static inline void mod_lruvec_state_memcg_only(struct lruvec *lruvec,
+ }
+ #endif /* CONFIG_MEMCG */
+ 
++
++void page_cache_ra_order_bounded(struct readahead_control *ractl,
++		struct file_ra_state *ra, pgoff_t max_index);
++void page_cache_sync_ra_bounded(struct readahead_control *ractl,
++		unsigned long req_count, pgoff_t max_index);
++void page_cache_async_ra_bounded(struct readahead_control *ractl,
++		struct folio *folio, unsigned long req_count, pgoff_t max_index);
++
+ #endif	/* __MM_INTERNAL_H */
 diff --git a/mm/readahead.c b/mm/readahead.c
-index f0ca309..8701dc9 100644
+index f0ca309..38f0efb 100644
 --- a/mm/readahead.c
 +++ b/mm/readahead.c
-@@ -360,8 +360,6 @@ static void do_page_cache_ra(struct readahead_control *ractl,
+@@ -349,7 +349,7 @@ EXPORT_SYMBOL_GPL(page_cache_ra_unbounded);
+  */
+ static void do_page_cache_ra(struct readahead_control *ractl,
+ 		unsigned long nr_to_read, unsigned long lookahead_size,
+-		bool forced)
++		bool forced, pgoff_t max_index)
+ {
+ 	struct inode *inode = ractl->mapping->host;
+ 	unsigned long index = readahead_index(ractl);
+@@ -360,8 +360,8 @@ static void do_page_cache_ra(struct readahead_control *ractl,
  		return;
  
  	end_index = (isize - 1) >> PAGE_SHIFT;
 -	if (end_index > ractl->_max_index)
 -		end_index = ractl->_max_index;
++	if (end_index > max_index)
++		end_index = max_index;
  	if (index > end_index)
  		return;
  	/* Don't read past the page containing the last byte of the file */
-@@ -555,7 +553,6 @@ void page_cache_ra_order(struct readahead_control *ractl,
+@@ -393,8 +393,8 @@ static void do_page_cache_ra(struct readahead_control *ractl,
+  * Chunk the readahead into 2 megabyte units, so that we don't pin too much
+  * memory at once.
+  */
+-void force_page_cache_ra(struct readahead_control *ractl,
+-		unsigned long nr_to_read)
++static void force_page_cache_ra_bounded(struct readahead_control *ractl,
++		unsigned long nr_to_read, pgoff_t max_index)
+ {
+ 	struct address_space *mapping = ractl->mapping;
+ 	struct file_ra_state *ra = ractl->ra;
+@@ -423,12 +423,18 @@ void force_page_cache_ra(struct readahead_control *ractl,
+ 
+ 		if (this_chunk > nr_to_read)
+ 			this_chunk = nr_to_read;
+-		do_page_cache_ra(ractl, this_chunk, 0, true);
++		do_page_cache_ra(ractl, this_chunk, 0, true, max_index);
+ 
+ 		nr_to_read -= this_chunk;
+ 	}
+ }
+ 
++void force_page_cache_ra(struct readahead_control *ractl,
++		unsigned long nr_to_read)
++{
++	force_page_cache_ra_bounded(ractl, nr_to_read, ULONG_MAX);
++}
++
+ /*
+  * Set the initial window size, round to next power of 2 and square
+  * for small size, x 4 for medium, and x 2 for large
+@@ -527,8 +533,8 @@ static inline int ra_alloc_folio(struct readahead_control *ractl, pgoff_t index,
+ 	return 0;
+ }
+ 
+-void page_cache_ra_order(struct readahead_control *ractl,
+-		struct file_ra_state *ra)
++void page_cache_ra_order_bounded(struct readahead_control *ractl,
++		struct file_ra_state *ra, pgoff_t max_index)
+ {
+ 	struct address_space *mapping = ractl->mapping;
+ 	pgoff_t start = readahead_index(ractl);
+@@ -555,7 +561,7 @@ void page_cache_ra_order(struct readahead_control *ractl,
  		goto fallback;
  
  	limit = (i_size_read(mapping->host) - 1) >> PAGE_SHIFT;
 -	limit = min(limit, ractl->_max_index);
++	limit = min(limit, max_index);
  	if (limit > index + ra->size - 1) {
  		limit = index + ra->size - 1;
  		mark = index + ra->size - ra->async_size;
+@@ -621,7 +627,13 @@ fallback:
+ 	 */
+ 	if (ra->size > index - start)
+ 		do_page_cache_ra(ractl, ra->size - (index - start),
+-				 ra->async_size, false);
++				 ra->async_size, false, max_index);
++}
++
++void page_cache_ra_order(struct readahead_control *ractl,
++		struct file_ra_state *ra)
++{
++	page_cache_ra_order_bounded(ractl, ra, ULONG_MAX);
+ }
+ 
+ static unsigned long ractl_max_pages(struct readahead_control *ractl,
+@@ -642,8 +654,8 @@ static unsigned long ractl_max_pages(struct readahead_control *ractl,
+ 	return max_pages;
+ }
+ 
+-void page_cache_sync_ra(struct readahead_control *ractl,
+-		unsigned long req_count)
++void page_cache_sync_ra_bounded(struct readahead_control *ractl,
++		unsigned long req_count, pgoff_t max_index)
+ {
+ 	pgoff_t index = readahead_index(ractl);
+ 	bool do_forced_ra = ractl->file && (ractl->file->f_mode & FMODE_RANDOM);
+@@ -668,7 +680,7 @@ void page_cache_sync_ra(struct readahead_control *ractl,
+ 
+ 	/* be dumb */
+ 	if (do_forced_ra) {
+-		force_page_cache_ra(ractl, req_count);
++		force_page_cache_ra_bounded(ractl, req_count, max_index);
+ 		return;
+ 	}
+ 
+@@ -700,7 +712,7 @@ void page_cache_sync_ra(struct readahead_control *ractl,
+ 	 * readahead state.
+ 	 */
+ 	if (contig_count <= req_count) {
+-		do_page_cache_ra(ractl, req_count, 0, false);
++		do_page_cache_ra(ractl, req_count, 0, false, max_index);
+ 		return;
+ 	}
+ 	/*
+@@ -716,12 +728,18 @@ readit:
+ 	ra_mmap_miss->order = 0;
+ 	ractl->_index = ra->start;
+ 	trace_android_vh_customize_ractl(ractl, ra, NULL, false);
+-	page_cache_ra_order(ractl, ra);
++	page_cache_ra_order_bounded(ractl, ra, max_index);
++}
++
++void page_cache_sync_ra(struct readahead_control *ractl,
++		unsigned long req_count)
++{
++	page_cache_sync_ra_bounded(ractl, req_count, ULONG_MAX);
+ }
+ EXPORT_SYMBOL_GPL(page_cache_sync_ra);
+ 
+-void page_cache_async_ra(struct readahead_control *ractl,
+-		struct folio *folio, unsigned long req_count)
++void page_cache_async_ra_bounded(struct readahead_control *ractl,
++		struct folio *folio, unsigned long req_count, pgoff_t max_index)
+ {
+ 	unsigned long max_pages;
+ 	struct file_ra_state *ra = ractl->ra;
+@@ -789,7 +807,13 @@ readit:
+ 	ra->async_size = ra->size;
+ 	ractl->_index = ra->start;
+ 	trace_android_vh_customize_ractl(ractl, ra, NULL, true);
+-	page_cache_ra_order(ractl, ra);
++	page_cache_ra_order_bounded(ractl, ra, max_index);
++}
++
++void page_cache_async_ra(struct readahead_control *ractl,
++		struct folio *folio, unsigned long req_count)
++{
++	page_cache_async_ra_bounded(ractl, folio, req_count, ULONG_MAX);
+ }
+ EXPORT_SYMBOL_GPL(page_cache_async_ra);
+ 

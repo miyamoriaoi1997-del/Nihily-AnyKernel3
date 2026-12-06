@@ -1,9 +1,38 @@
 diff --git a/drivers/tty/tty_port.c b/drivers/tty/tty_port.c
-index 9a1bcea..a7d16ec 100644
+index 9a1bcea..4bcda83 100644
 --- a/drivers/tty/tty_port.c
 +++ b/drivers/tty/tty_port.c
-@@ -444,6 +444,15 @@ void tty_port_tty_vhangup(struct tty_port *port)
+@@ -425,11 +425,7 @@ void tty_port_tty_hangup(struct tty_port *port, bool check_clocal)
  }
+ EXPORT_SYMBOL_GPL(tty_port_tty_hangup);
+ 
+-/**
+- * tty_port_tty_vhangup - helper to hang up a tty synchronously
+- * @port: tty port
+- */
+-void tty_port_tty_vhangup(struct tty_port *port)
++static void tty_port_tty_vhangup_cond(struct tty_port *port, bool check_clocal)
+ {
+ 	struct tty_struct *tty;
+ 
+@@ -438,12 +434,30 @@ void tty_port_tty_vhangup(struct tty_port *port)
+ 	mutex_unlock(&port->mutex);
+ 
+ 	if (tty) {
+-		tty_vhangup(tty);
++		if (!check_clocal || !C_CLOCAL(tty))
++			tty_vhangup(tty);
+ 		tty_kref_put(tty);
+ 	}
+ }
++/**
++ * tty_port_tty_vhangup - helper to hang up a tty synchronously
++ * @port: tty port
++ */
++void tty_port_tty_vhangup(struct tty_port *port)
++{
++	tty_port_tty_vhangup_cond(port, false);
++}
  EXPORT_SYMBOL_GPL(tty_port_tty_vhangup);
  
 +void __tty_port_tty_hangup(struct tty_port *port, bool check_clocal, bool async)
@@ -11,7 +40,7 @@ index 9a1bcea..a7d16ec 100644
 +	if (async)
 +		tty_port_tty_hangup(port, check_clocal);
 +	else
-+		tty_port_tty_vhangup(port);
++		tty_port_tty_vhangup_cond(port, check_clocal);
 +}
 +EXPORT_SYMBOL_GPL(__tty_port_tty_hangup);
 +
@@ -19,27 +48,28 @@ index 9a1bcea..a7d16ec 100644
   * tty_port_tty_wakeup - helper to wake up a tty
   * @port: tty port
 diff --git a/gki/aarch64/symbols/xiaomi b/gki/aarch64/symbols/xiaomi
-index d72ef75..fd17f70 100644
+index d72ef75..55f55b2 100644
 --- a/gki/aarch64/symbols/xiaomi
 +++ b/gki/aarch64/symbols/xiaomi
-@@ -725,3 +725,8 @@ __traceiter_android_vh_is_exec_file_folio
- __tracepoint_android_vh_sort_folio_protect
- __traceiter_android_vh_sort_folio_protect
- 
+@@ -1,4 +1,9 @@
+ [abi_symbol_list]
++  # Nemo system_dlkm: cdc-acm, rfcomm, usbserial and rust_binder
++  __tty_port_tty_hangup
++  list_lru_count_node
++  list_lru_walk_node
 +
-+# required by stock system_dlkm modules (cdc-acm, rfcomm, usbserial, rust_binder)
-+__tty_port_tty_hangup
-+list_lru_count_node
-+list_lru_walk_node
+   #required by mem_reclaim_ctl.ko
+   __traceiter_android_vh_page_should_be_protected
+   __tracepoint_android_vh_page_should_be_protected
 diff --git a/include/linux/tty_port.h b/include/linux/tty_port.h
-index b6c83d6..1cc269d 100644
+index b6c83d6..72132d4 100644
 --- a/include/linux/tty_port.h
 +++ b/include/linux/tty_port.h
-@@ -242,6 +242,7 @@ void tty_port_lower_dtr_rts(struct tty_port *port);
+@@ -240,6 +240,7 @@ bool tty_port_carrier_raised(struct tty_port *port);
+ void tty_port_raise_dtr_rts(struct tty_port *port);
+ void tty_port_lower_dtr_rts(struct tty_port *port);
  void tty_port_hangup(struct tty_port *port);
++void __tty_port_tty_hangup(struct tty_port *port, bool check_clocal, bool async);
  void tty_port_tty_hangup(struct tty_port *port, bool check_clocal);
  void tty_port_tty_vhangup(struct tty_port *port);
-+void __tty_port_tty_hangup(struct tty_port *port, bool check_clocal, bool async);
  void tty_port_tty_wakeup(struct tty_port *port);
- int tty_port_block_til_ready(struct tty_port *port, struct tty_struct *tty,
- 		struct file *filp);

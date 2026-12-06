@@ -382,7 +382,6 @@ jobs:
           if [[ "$GITHUB_REF_NAME" = Nihilys6.12.120 ]]; then
             test '${{ inputs.xiaomi17_pinned_manifest }}:${{ inputs.sub_level }}:${{ inputs.revision }}' = true:120:r00
             test "$FORMATTED_BRANCH" = android16-6.12-lts
-            test '${{ inputs.use_kpm }}:${{ inputs.use_nomount }}' = false:false
             manifest_ref=cd0692ac8a092d3fc2f6b58fab6b3d5d9a2f8cd8
           fi
           "$REPO" init --depth=1 -u https://android.googlesource.com/kernel/manifest -b "$manifest_ref" --repo-rev=v2.16
@@ -522,10 +521,9 @@ jobs:
             "8787eb7412340d5509525bbaad6806393b66506c936354bb2e9ad9caa0c897ed:kmi6-mm-types-6.12.120.patch" \
             "8f6e24e44660b769e334ae8b432e6fecbaca5f0fd63427b4e5c5c9494c715212:kmi6-fdtable-6.12.120.patch" \
             "87b154cc0763a679e972085ce00d1885dbd90a2ccf1660201187fdda4285fac8:kmi6-signal-cgroup-6.12.120.patch" \
-            "f76cbcb412ddb87121aa968ca3ff9f899eba1dc42e34e004ea1b0aec61f08d88:kmi6-sched-task-6.12.120.patch" \
-            "26d63a0bdd3958be64446cd16c40c4e91bce3feb800b35c49a0fd270c367748e:kmi6-readahead-6.12.120.patch" \
-            "43785a7ac8b823843c884801bacb7774ca6159fa34664486cab790371277a661:kmi6-v4l2-m2m-6.12.120.patch" \
-            "11d7b5ebd5e82c5434085dda4af649e55dfcce91680c272e2e002b0bbdfd7afe:kmi6-tty-and-lru-exports-6.12.120.patch" \
+            "fb2f8c289a292aea6b1b81376494ede39901a7a8efab0de4ba0294effcb207f1:kmi6-sched-task-6.12.120.patch" \
+            "0ccda0700c847e4a66645f28b3444ffb7f3a7f60b76219d3f1a721d2c4fb271e:kmi6-readahead-6.12.120.patch" \
+            "d3ee93367bf91f79a6bde9c9468e7b5c65ccc4da263b778f72cdbe9fb03da52b:kmi6-tty-and-lru-exports-6.12.120.patch" \
             "a57baebd597ef050d5162e0d61b0b8f0f521a8fd78046b8bb1435cabd87b5b98:kmi6-pagewalk-6.12.120.patch" \
             "5d3a07f48ce2b6e7b5abd0d26f82b9426380ffee6d38ecf752d4a1b402578019:kmi6-irq-percpu-affinity-6.12.120.patch" \
           ; do
@@ -1048,6 +1046,15 @@ jobs:
           fi
           if [ "${{ inputs.xiaomi17_vip }}" = true ]; then
             AK3_NAME="${AK3_NAME}-VIP-experimental"
+          fi
+          if [ "${{ inputs.use_kpm }}" = true ]; then
+            AK3_NAME="${AK3_NAME}-KPM"
+          fi
+          if [ "${{ inputs.use_nomount }}" = true ]; then
+            AK3_NAME="${AK3_NAME}-NoMount"
+          fi
+          if [ "${{ inputs.use_bbg }}" = true ]; then
+            AK3_NAME="${AK3_NAME}-BBG"
           fi
           echo "AK3_NAME=$AK3_NAME" >> $GITHUB_ENV
           echo "AnyKernel3 命名: $AK3_NAME"
@@ -1658,7 +1665,7 @@ jobs:
           fi
 
           echo "CONFIG_BBG=y" >> common/arch/arm64/configs/gki_defconfig
-          sed -i '/^config LSM$/,/^help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' common/security/Kconfig
+          sed -i '/^config LSM$/,/^[[:space:]]*help$/{ /^[[:space:]]*default/ { /baseband_guard/! s/selinux/selinux,baseband_guard/ } }' common/security/Kconfig
 
           # BBG blkdev_helper.c 只 include <linux/blkdev.h>，但 blkdev_get_no_open/
           # blkdev_put_no_open 在 Linux 6.9+ 已移入私有头 block/blk.h（6.15+ 为双参
@@ -2344,9 +2351,29 @@ jobs:
                     for dis in BLK_DEV_THROTTLING CGROUP_PIDS THERMAL_DEBUGFS; do
                       grep -Fx "# CONFIG_${dis} is not set" "$LOG_DIR/standby-effective.config" || exit 1
                     done
-                    if grep -Eq '^CONFIG_(KPM|NOMOUNT|MODULE_FORCE_LOAD)=[ym]$' "$LOG_DIR/standby-effective.config"; then
-                      echo '::error::KPM, NoMount and forced module loading must stay disabled'
+                    if grep -Eq '^CONFIG_MODULE_FORCE_LOAD=[ym]$' "$LOG_DIR/standby-effective.config"; then
+                      echo '::error::Forced module loading must stay disabled'
                       exit 1
+                    fi
+                    if [ "${{ inputs.use_kpm }}" = true ]; then
+                      grep -Fx 'CONFIG_KPM=y' "$LOG_DIR/standby-effective.config" || exit 1
+                    elif grep -Eq '^CONFIG_KPM=[ym]$' "$LOG_DIR/standby-effective.config"; then
+                      exit 1
+                    fi
+                    if [ "${{ inputs.use_nomount }}" = true ]; then
+                      grep -Fx 'CONFIG_NOMOUNT=y' "$LOG_DIR/standby-effective.config" || exit 1
+                    elif grep -Eq '^CONFIG_NOMOUNT=[ym]$' "$LOG_DIR/standby-effective.config"; then
+                      exit 1
+                    fi
+                    if [ "${{ inputs.use_bbg }}" = true ]; then
+                      grep -Fx 'CONFIG_BBG=y' "$LOG_DIR/standby-effective.config" || exit 1
+                      grep -Eq '^CONFIG_LSM=".*baseband_guard.*"' "$LOG_DIR/standby-effective.config" || exit 1
+                    fi
+                    if [ "${{ inputs.use_net_enhance }}" = true ]; then
+                      for netopt in TCP_CONG_BBR IP_SET WIREGUARD CIFS NET_SCH_FQ NET_SCH_CAKE; do
+                        grep -Fx "CONFIG_${netopt}=y" "$LOG_DIR/standby-effective.config" || exit 1
+                      done
+                      grep -Fx 'CONFIG_DEFAULT_TCP_CONG="bbr"' "$LOG_DIR/standby-effective.config" || exit 1
                     fi
                     for option in LRU_GEN LRU_GEN_ENABLED MQ_IOSCHED_ADIOS MODVERSIONS MODULE_SIG; do
                       grep -Fx "CONFIG_${option}=y" "$LOG_DIR/standby-effective.config" || exit 1
