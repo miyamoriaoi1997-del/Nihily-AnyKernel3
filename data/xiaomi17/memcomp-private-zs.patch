@@ -24,6 +24,15 @@
  	select CRYPTO_ACOMP
  	select XXHASH
  	default n
+@@ -276,7 +284,7 @@
+ 
+ config ZSMALLOC
+ 	tristate
+-	prompt "N:1 compression allocator (zsmalloc)" if (ZSWAP || ZRAM)
++	prompt "N:1 compression allocator (zsmalloc)" if (ZSWAP || ZRAM || MEMCOMP_PRIVATE_ZS)
+ 	depends on MMU
+ 	help
+ 	  zsmalloc is a slab-based memory allocator designed to store
 --- a/mm/Makefile
 +++ b/mm/Makefile
 @@ -78,6 +78,9 @@

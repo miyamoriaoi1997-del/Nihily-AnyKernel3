@@ -2189,7 +2189,11 @@ jobs:
           from pathlib import Path
           path = Path('modules.bzl')
           entries = path.read_text().splitlines(keepends=True)
-          for module in ('drivers/block/zram/zram.ko', 'mm/zsmalloc.ko'):
+          import os
+          modules = ['drivers/block/zram/zram.ko']
+          if os.environ['GITHUB_REF_NAME'] != 'experiment/nemo-r12-memcomp-private-zs':
+              modules.append('mm/zsmalloc.ko')
+          for module in modules:
               entry = f'    "{module}",\n'
               if entries.count(entry) != 2:
                   raise SystemExit(f'unexpected module lists for {module}')
@@ -2226,7 +2230,7 @@ jobs:
         run: |
           set -eu
           patch="$GITHUB_WORKSPACE/data/xiaomi17/memcomp-private-zs.patch"
-          echo "aa1b068511be22a35284b6c47c5cb87cc221e3dcfcd421e2fb38e8d866c1fade  $patch" | sha256sum -c -
+          echo "8e4b052c03fe3a0b334ad28e95716947310516d0207ec61b1c266327f83c1f5f  $patch" | sha256sum -c -
           git apply --check --whitespace=error "$patch"
           git apply --whitespace=error "$patch"
           git apply --reverse --check "$patch"
@@ -2342,7 +2346,7 @@ jobs:
                       --enable ZSMALLOC --enable MEMCOMP --enable MEMCOMP_DEBUG_STATS \
                       --set-str MEMCOMP_DEFAULT_COMPRESSOR lz4p || exit 1
                     if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs ]]; then
-                      bash common/scripts/config --file "$FRAG" --enable MEMCOMP_PRIVATE_ZS --disable ZSMALLOC || exit 1
+                      bash common/scripts/config --file "$FRAG" --enable MEMCOMP_PRIVATE_ZS --module ZSMALLOC || exit 1
                     fi
                   fi
                   if [ "${{ inputs.xiaomi17_fast_discard }}" = true ]; then
@@ -2469,7 +2473,7 @@ jobs:
                       allocator=ZSMALLOC
                       if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs ]]; then
                         allocator=MEMCOMP_PRIVATE_ZS
-                        if grep -Eq '^CONFIG_ZSMALLOC=[ym]$' "$config"; then exit 1; fi
+                        grep -Fx 'CONFIG_ZSMALLOC=m' "$config" || exit 1
                         grep -Fx 'CONFIG_MODVERSIONS=y' "$config" || exit 1
                         grep -Fx 'CONFIG_MODULE_SIG=y' "$config" || exit 1
                         grep -Fx 'CONFIG_MODULE_SIG_PROTECT=y' "$config" || exit 1
@@ -2589,6 +2593,7 @@ jobs:
           fi
           if [[ "$GITHUB_REF_NAME" = experiment/nemo-r12-memcomp-private-zs ]]; then
             cp build-logs/private-allocator.sha256 memcomp-result/
+            python3 scripts/collect_zsmalloc_provider.py "$KERNEL_ROOT" memcomp-result/ci-provider
           fi
           cd memcomp-result
           sha256sum Image effective.config > SHA256SUMS
