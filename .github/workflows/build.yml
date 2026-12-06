@@ -2491,6 +2491,16 @@ jobs:
           cp "$SRC_DIR/Image.lz4" ./
           gzip -n -k -f -9 ./Image > ./Image.gz
 
+      - name: 注入 Nihilys Banner 与内置 WebUI 伴生模块 (Xiaomi 17)
+        if: inputs.xiaomi17_pinned_manifest
+        run: |
+          python3 "$GITHUB_WORKSPACE/scripts/package-xiaomi17-ak3-extras.py" \
+            --repo "$GITHUB_WORKSPACE" \
+            --ak3 "$ANYKERNEL3" \
+            --out-module "$GITHUB_WORKSPACE/nihilys-xiaomi17-lz4p-retention-v2.2-webui.zip" \
+            --kernel-ver "${{ inputs.kernel_version }}.${{ env.NAME_SUBLEVEL }}"
+          sh -n "$ANYKERNEL3/anykernel.sh"
+
       - name: 创建 AnyKernel3 压缩包
         if: inputs.artifact_upload_mode == '上传全部'
         run: |
@@ -2598,6 +2608,7 @@ jobs:
           path: |
             *AnyKernel3.zip
             *.img
+            nihilys-xiaomi17-*.zip
           compression-level: 9
 
       - name: 上传补丁冲突文件

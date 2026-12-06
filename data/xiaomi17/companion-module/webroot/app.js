@@ -1,0 +1,306 @@
+
+(() => {
+  let cbSeq = 0;
+  let dirty = false;
+  let currentPreset = "balanced";
+  let autoRefresh = true;
+  let timer = null;
+
+  const MOD_PRIMARY = "/data/adb/modules/nihilys_lz4p_retention";
+  const MOD_UPDATE = "/data/adb/modules_update/nihilys_lz4p_retention";
+  const CFG_DIR = "/data/adb/nihilys_retention";
+  const CFG_FILE = `${CFG_DIR}/config.env`;
+  const LOG_FILE = `${CFG_DIR}/status.log`;
+
+  const PRESETS = {
+    balanced: {
+      BATCH_ENABLED: "Y", MTHP_16K: "always", MTHP_32K: "madvise", MTHP_64K: "always", MTHP_2M: "madvise",
+      ZRAM_READ_AHEAD_KB: 0, VM_PAGE_CLUSTER: 0,
+      MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 500, VMA_RA_BOUNDARY: 1,
+      VM_SWAPPINESS: 160, MEMCG_APP_SWAP: 160, MEMCG_FREEZE_SWAP: 180, MEMCG_CRIT_SWAP: 130, MEMCG_GAME_SWAP: 100,
+      VM_VFS_CACHE_PRESSURE: 60, VM_WATERMARK_SCALE: 50, VM_DIRTY_WRITEBACK: 1500, SDA_SCHEDULER: "keep"
+    },
+    retention: {
+      BATCH_ENABLED: "Y", MTHP_16K: "always", MTHP_32K: "madvise", MTHP_64K: "always", MTHP_2M: "madvise",
+      ZRAM_READ_AHEAD_KB: 0, VM_PAGE_CLUSTER: 0,
+      MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 500, VMA_RA_BOUNDARY: 1,
+      VM_SWAPPINESS: 180, MEMCG_APP_SWAP: 180, MEMCG_FREEZE_SWAP: 200, MEMCG_CRIT_SWAP: 140, MEMCG_GAME_SWAP: 100,
+      VM_VFS_CACHE_PRESSURE: 45, VM_WATERMARK_SCALE: 70, VM_DIRTY_WRITEBACK: 1500, SDA_SCHEDULER: "keep"
+    },
+    gaming: {
+      BATCH_ENABLED: "Y", MTHP_16K: "always", MTHP_32K: "madvise", MTHP_64K: "always", MTHP_2M: "madvise",
+      ZRAM_READ_AHEAD_KB: 0, VM_PAGE_CLUSTER: 0,
+      MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 500, VMA_RA_BOUNDARY: 1,
+      VM_SWAPPINESS: 120, MEMCG_APP_SWAP: 120, MEMCG_FREEZE_SWAP: 160, MEMCG_CRIT_SWAP: 100, MEMCG_GAME_SWAP: 60,
+      VM_VFS_CACHE_PRESSURE: 75, VM_WATERMARK_SCALE: 45, VM_DIRTY_WRITEBACK: 1500, SDA_SCHEDULER: "keep"
+    },
+    stock: {
+      BATCH_ENABLED: "Y", MTHP_16K: "never", MTHP_32K: "never", MTHP_64K: "never", MTHP_2M: "inherit",
+      ZRAM_READ_AHEAD_KB: 128, VM_PAGE_CLUSTER: 0,
+      MGLRU_ENABLE: 0, MGLRU_MIN_TTL_MS: 500, VMA_RA_BOUNDARY: 0,
+      VM_SWAPPINESS: 100, MEMCG_APP_SWAP: 100, MEMCG_FREEZE_SWAP: 60, MEMCG_CRIT_SWAP: 100, MEMCG_GAME_SWAP: 100,
+      VM_VFS_CACHE_PRESSURE: 100, VM_WATERMARK_SCALE: 37, VM_DIRTY_WRITEBACK: 500, SDA_SCHEDULER: "cpq"
+    }
+  };
+
+  function exec(cmd) {
+    return new Promise((resolve) => {
+      const cb = `_nihilys_cb_${Date.now()}_${cbSeq++}`;
+      const done = () => { try { delete window[cb]; } catch {} };
+      window[cb] = (errno, stdout, stderr) => {
+        done();
+        resolve({ errno, stdout: stdout || "", stderr: stderr || "" });
+      };
+      try {
+        if (typeof ksu !== "undefined" && ksu.exec) {
+          ksu.exec(cmd, "{}", cb);
+        } else {
+          done();
+          resolve({ errno: 1, stdout: "", stderr: "请在 SukiSU-Nova / KernelSU WebUI 中打开" });
+        }
+      } catch (e) {
+        done();
+        resolve({ errno: 1, stdout: "", stderr: String(e) });
+      }
+    });
+  }
+
+  function toast(msg) {
+    if (typeof ksu !== "undefined" && ksu.toast) {
+      try { ksu.toast(msg); } catch {}
+    }
+  }
+
+  const $ = (id) => document.getElementById(id);
+
+  function setDirty(flag, msg) {
+    dirty = flag;
+    const el = $("dock-status");
+    el.className = flag ? "dock-text dirty" : "dock-text";
+    el.textContent = msg || (flag ? "有未保存的参数修改" : "所有参数已与内核同步");
+  }
+
+  function highlightPreset(name) {
+    currentPreset = name;
+    document.querySelectorAll(".preset-btn").forEach((btn) => {
+      btn.classList.toggle("active", btn.dataset.preset === name);
+    });
+  }
+
+  function syncRangeLabels() {
+    $("val-ttl").textContent = `${$("cfg-ttl").value} ms`;
+    $("val-swap").textContent = $("cfg-swap").value;
+    $("val-mc-app").textContent = $("cfg-mc-app").value;
+    $("val-mc-frz").textContent = $("cfg-mc-frz").value;
+    $("val-mc-crit").textContent = $("cfg-mc-crit").value;
+    $("val-mc-game").textContent = $("cfg-mc-game").value;
+    $("val-vfs").textContent = $("cfg-vfs").value;
+    $("val-wsf").textContent = $("cfg-wsf").value;
+  }
+
+  function fillFormFromPreset(p, name) {
+    $("cfg-batch").checked = p.BATCH_ENABLED === "Y";
+    $("cfg-mthp16").value = p.MTHP_16K;
+    $("cfg-mthp32").value = p.MTHP_32K;
+    $("cfg-mthp64").value = p.MTHP_64K;
+    $("cfg-mthp2m").value = p.MTHP_2M;
+    $("cfg-zra").value = String(p.ZRAM_READ_AHEAD_KB);
+    $("cfg-pc").value = String(p.VM_PAGE_CLUSTER);
+    $("cfg-mglru").checked = Number(p.MGLRU_ENABLE) === 1;
+    $("cfg-ttl").value = String(p.MGLRU_MIN_TTL_MS);
+    $("cfg-vma").checked = Number(p.VMA_RA_BOUNDARY) === 1;
+    $("cfg-swap").value = String(p.VM_SWAPPINESS);
+    $("cfg-mc-app").value = String(p.MEMCG_APP_SWAP);
+    $("cfg-mc-frz").value = String(p.MEMCG_FREEZE_SWAP);
+    $("cfg-mc-crit").value = String(p.MEMCG_CRIT_SWAP);
+    $("cfg-mc-game").value = String(p.MEMCG_GAME_SWAP);
+    $("cfg-vfs").value = String(p.VM_VFS_CACHE_PRESSURE);
+    $("cfg-wsf").value = String(p.VM_WATERMARK_SCALE);
+    $("cfg-dwb").value = String(p.VM_DIRTY_WRITEBACK);
+    $("cfg-sda").value = p.SDA_SCHEDULER;
+    syncRangeLabels();
+    highlightPreset(name);
+  }
+
+  function renderTelemetry(d, updateControls) {
+    $("kernel-ver").textContent = `内核 ${d.kernel || "--"}`;
+    $("zram-alg").textContent = d.zram.alg || "--";
+    $("zram-orig").textContent = d.zram.orig_mb.toFixed(1);
+    $("zram-disk").textContent = d.zram.disk_gb.toFixed(0);
+    $("zram-ratio").textContent = `${d.zram.ratio.toFixed(2)}x`;
+    $("zram-bar").style.width = `${Math.min(100, Math.max(1.5, d.zram.util_pct))}%`;
+    $("zram-pool").textContent = `${d.zram.pool_mb.toFixed(1)} MB`;
+    $("zram-util").textContent = `${d.zram.util_pct.toFixed(1)}%`;
+    $("mem-avail").textContent = `${(d.meminfo.avail_mb / 1024).toFixed(2)} GB`;
+
+    $("batch-pages").textContent = `${d.mthp.batch_pages} 页`;
+    $("batch-detail").textContent = `16K:${d.mthp.swpout_16k} · 32K:${d.mthp.swpout_32k} · 64K:${d.mthp.swpout_64k} (回退:${d.mthp.fallback})`;
+    const scTag = d.mm.smart_cache === 0
+      ? (d.mm.smart_cache_locked ? "smart_cache:0(已锁)" : "smart_cache:0")
+      : `smart_cache:${d.mm.smart_cache}(原厂)`;
+    $("mglru-state").textContent = d.mm.mglru_on ? `MGLRU ${d.mm.mglru}` : `传统 LRU (原厂)`;
+    $("vma-state").textContent = `${scTag} · VMA:${d.mm.vma_ra_boundary ? "开" : "关"}`;
+    $("memcg-sync").textContent = `${d.memcg.uid_sync}/${d.memcg.uid_total} 组`;
+    $("memcg-detail").textContent = `app:${d.memcg.mimd} · 冻结:${d.memcg.freeze} · 游戏:${d.memcg.game}`;
+    $("mem-anon").textContent = `${(d.meminfo.anon_mb / 1024).toFixed(2)} GB`;
+    $("mem-cached").textContent = `缓存 ${(d.meminfo.cached_mb / 1024).toFixed(2)} GB · OOM ${d.meminfo.oom_kill}`;
+
+    const setChip = (id, text, cls) => {
+      const el = $(id);
+      el.textContent = text;
+      el.className = `chip ${cls}`;
+    };
+    setChip("chip-batch", `LZ4P Batch ${d.zram.batch_enabled}`, d.zram.batch_enabled === "Y" ? "ok" : "warn");
+    setChip("chip-sfi", `sda:${d.system.sda_sched} SFI=${d.system.sfi_tag_limit}`, d.system.sfi_tag_limit === "1" ? "ok" : "");
+    setChip("chip-net", `${d.system.tcp_cc}/${d.system.qdisc}`, d.system.tcp_cc === "bbr" ? "ok" : "");
+    setChip("chip-bbg", d.system.bbg ? "BBG 已激活" : "BBG 未开", d.system.bbg ? "ok" : "warn");
+    setChip("chip-nm", `NoMount v${d.system.nomount}`, d.system.nomount !== "N/A" ? "ok" : "");
+    setChip("chip-kpm", d.system.kpm_host === "none" ? "KPM 未驻留" : `KPM ${d.system.kpm_host}`, d.system.kpm_host === "none" ? "warn" : "ok");
+
+    if (updateControls && !dirty) {
+      $("cfg-batch").checked = d.zram.batch_enabled === "Y";
+      if (["always", "madvise", "inherit", "never"].includes(d.mthp.k16)) $("cfg-mthp16").value = d.mthp.k16;
+      if (["always", "madvise", "inherit", "never"].includes(d.mthp.k32)) $("cfg-mthp32").value = d.mthp.k32;
+      if (["always", "madvise", "inherit", "never"].includes(d.mthp.k64)) $("cfg-mthp64").value = d.mthp.k64;
+      if (["always", "madvise", "inherit", "never"].includes(d.mthp.m2)) $("cfg-mthp2m").value = d.mthp.m2;
+      $("cfg-zra").value = String(d.zram.read_ahead_kb);
+      $("cfg-pc").value = String(d.zram.page_cluster);
+      $("cfg-mglru").checked = !!d.mm.mglru_on;
+      $("cfg-ttl").value = String(d.mm.min_ttl_ms);
+      $("cfg-vma").checked = Number(d.mm.vma_ra_boundary) === 1;
+      $("cfg-swap").value = String(d.mm.swappiness);
+      $("cfg-mc-app").value = String(d.memcg.mimd);
+      $("cfg-mc-frz").value = String(d.memcg.freeze);
+      $("cfg-mc-crit").value = String(d.memcg.critical);
+      $("cfg-mc-game").value = String(d.memcg.game);
+      $("cfg-vfs").value = String(d.mm.vfs_cache_pressure);
+      $("cfg-wsf").value = String(d.mm.watermark_scale);
+      $("cfg-dwb").value = String(d.mm.dirty_writeback);
+      $("cfg-sda").value = d.system.sda_cfg || "keep";
+      syncRangeLabels();
+      highlightPreset(d.preset || "custom");
+    }
+  }
+
+  function resolveScript(name) {
+    return `{ [ -f "${MOD_PRIMARY}/${name}" ] && sh "${MOD_PRIMARY}/${name}" || sh "${MOD_UPDATE}/${name}"; }`;
+  }
+
+  async function refresh(updateControls = false) {
+    const res = await exec(resolveScript("status_json.sh"));
+    if (res.errno !== 0 || !res.stdout.trim()) {
+      $("kernel-ver").textContent = res.stderr || "读取状态失败";
+      return;
+    }
+    try {
+      const data = JSON.parse(res.stdout);
+      renderTelemetry(data, updateControls);
+    } catch (e) {
+      $("kernel-ver").textContent = `JSON 解析失败: ${e.message}`;
+    }
+  }
+
+  async function saveAndApply() {
+    const btn = $("btn-apply");
+    btn.disabled = true;
+    btn.textContent = "应用中…";
+
+    const lines = [
+      `PRESET=${currentPreset}`,
+      `BATCH_ENABLED=${$("cfg-batch").checked ? "Y" : "N"}`,
+      `MTHP_16K=${$("cfg-mthp16").value}`,
+      `MTHP_32K=${$("cfg-mthp32").value}`,
+      `MTHP_64K=${$("cfg-mthp64").value}`,
+      `MTHP_2M=${$("cfg-mthp2m").value}`,
+      `ZRAM_READ_AHEAD_KB=${$("cfg-zra").value}`,
+      `VM_PAGE_CLUSTER=${$("cfg-pc").value}`,
+      `MGLRU_ENABLE=${$("cfg-mglru").checked ? "1" : "0"}`,
+      `MGLRU_MIN_TTL_MS=${$("cfg-ttl").value}`,
+      `VMA_RA_BOUNDARY=${$("cfg-vma").checked ? "1" : "0"}`,
+      `VM_SWAPPINESS=${$("cfg-swap").value}`,
+      `MEMCG_APP_SWAP=${$("cfg-mc-app").value}`,
+      `MEMCG_FREEZE_SWAP=${$("cfg-mc-frz").value}`,
+      `MEMCG_CRIT_SWAP=${$("cfg-mc-crit").value}`,
+      `MEMCG_GAME_SWAP=${$("cfg-mc-game").value}`,
+      `VM_VFS_CACHE_PRESSURE=${$("cfg-vfs").value}`,
+      `VM_WATERMARK_SCALE=${$("cfg-wsf").value}`,
+      `VM_WATERMARK_BOOST=0`,
+      `VM_DIRTY_WRITEBACK=${$("cfg-dwb").value}`,
+      `VM_STAT_INTERVAL=10`,
+      `SDA_SCHEDULER=${$("cfg-sda").value}`
+    ].join("\n");
+
+    const cmd = `mkdir -p "${CFG_DIR}" && cat > "${CFG_FILE}" <<'EOF'\n${lines}\nEOF\n${resolveScript("apply_tuning.sh")} && ${resolveScript("status_json.sh")}`;
+    const res = await exec(cmd);
+    btn.disabled = false;
+    btn.textContent = "保存并立即生效";
+
+    if (res.errno === 0 && res.stdout.trim()) {
+      try {
+        const data = JSON.parse(res.stdout);
+        setDirty(false, "✅ 已保存并实时生效（重启自动保留）");
+        renderTelemetry(data, true);
+        toast("Nihilys 调优参数已保存并生效");
+      } catch {
+        setDirty(false, "✅ 已生效");
+        refresh(true);
+      }
+    } else {
+      setDirty(true, `写入失败: ${res.stderr || res.errno}`);
+      toast("应用失败，请检查日志");
+    }
+  }
+
+  // 绑定交互事件
+  document.querySelectorAll(".preset-btn").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const name = btn.dataset.preset;
+      if (PRESETS[name]) {
+        fillFormFromPreset(PRESETS[name], name);
+        setDirty(true, `已载入「${btn.querySelector("strong").textContent}」预设，点右侧按钮生效`);
+      }
+    });
+  });
+
+  document.querySelectorAll("input, select").forEach((el) => {
+    el.addEventListener("input", () => {
+      syncRangeLabels();
+      highlightPreset("custom");
+      setDirty(true);
+    });
+    el.addEventListener("change", () => {
+      syncRangeLabels();
+      highlightPreset("custom");
+      setDirty(true);
+    });
+  });
+
+  $("btn-apply").addEventListener("click", saveAndApply);
+  $("btn-refresh").addEventListener("click", () => refresh(false));
+  $("btn-auto").addEventListener("click", () => {
+    autoRefresh = !autoRefresh;
+    $("btn-auto").classList.toggle("active", autoRefresh);
+    toast(autoRefresh ? "已开启 3 秒自动刷新" : "已暂停自动刷新");
+  });
+
+  $("btn-reset").addEventListener("click", () => {
+    fillFormFromPreset(PRESETS.balanced, "balanced");
+    saveAndApply();
+  });
+
+  $("btn-log").addEventListener("click", async () => {
+    $("log-modal").classList.remove("hidden");
+    $("log-content").textContent = "读取中…";
+    const r = await exec(`tail -n 80 "${LOG_FILE}" 2>/dev/null || echo "暂无日志"`);
+    $("log-content").textContent = r.stdout || r.stderr || "暂无日志";
+  });
+  $("btn-close-log").addEventListener("click", () => $("log-modal").classList.add("hidden"));
+  $("log-modal").addEventListener("click", (e) => {
+    if (e.target === $("log-modal")) $("log-modal").classList.add("hidden");
+  });
+
+  // 初始化
+  syncRangeLabels();
+  refresh(true);
+  timer = setInterval(() => { if (autoRefresh) refresh(false); }, 3000);
+})();
