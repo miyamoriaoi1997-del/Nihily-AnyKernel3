@@ -24,7 +24,7 @@ start = sp.rfind('\n',0,idx) + 1
 while start and sp[sp.rfind('\n',0,start-1)+1:start].strip().startswith(('///','#[', '//')):
     start = sp.rfind('\n',0,start-1)+1
 end = sp.index('\n}',idx)+2
-with (crate/spin).open('a') as dest: dest.write('\n'+sp[start:end]+'\n')
+with (crate/spin).open('a') as dest: dest.write('\n'+sp[start:end].replace("name: &'static CStr", "name: &'static crate::str::CStr")+'\n')
 lib = crate/'lib.rs'
 s = lib.read_text()
 for module in ('impl_flags','ratelimit'):
