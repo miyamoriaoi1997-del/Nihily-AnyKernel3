@@ -54,6 +54,16 @@ jobs:
           python3 -c 'import runpy; mods=runpy.run_path("common/modules.bzl")["get_gki_protected_modules_list"]("arm64"); print("\n".join(m.removesuffix(".ko") for m in mods))' > common/protected_module_names_list
           test -s common/protected_module_names_list
           gzip -dk diagnostic/System.map.gz
+          make "${makeargs[@]}" rust/exports.o
+          mkdir "$o/rust-provider"
+          (
+            cd "$o/rust-provider"
+            ln -s ../rust rust
+            printf '%s\n' rust/kernel.o rust/core.o rust/bindings.o rust/exports.o > .vmlinux.objs
+            ld.lld -r -o vmlinux.o rust/kernel.o rust/core.o rust/bindings.o rust/exports.o
+            ../scripts/mod/modpost -m -x -o rust-provider.symvers vmlinux.o 2>&1 | tee "$GITHUB_WORKSPACE/provider.log"
+          )
+          python3 diagnostic/merge-provider.py diagnostic/vmlinux.symvers "$o/rust-provider/rust-provider.symvers"
           cp diagnostic/vmlinux.symvers "$o/vmlinux.symvers"
           cp diagnostic/vmlinux.symvers "$o/Module.symvers"
           make "${makeargs[@]}" KBUILD_MIXED_TREE="$PWD/diagnostic" drivers/android/binder/rust_binder.ko 2>&1 | tee binder.log
@@ -76,4 +86,5 @@ jobs:
             out/rust/exports_core_generated.h
             out/rust/exports_bindings_generated.h
             out/drivers/android/binder/rust_binder.o
+            out/rust-provider/rust-provider.symvers
             out/drivers/android/binder/rust_binder.ko
