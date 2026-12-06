@@ -36,6 +36,7 @@ jobs:
           set -euo pipefail
           # Compile the untouched ACK crate first using the same compiler and config.
           export PATH="$PWD/llvm/clang-r547379/bin:$PWD/rtools/linux-x86/1.82.0.p2/bin:$PWD/tools/linux-x86/bin:$PATH"
+          export RUSTC_FORCE_RUSTC_VERSION=rustc-android
           export LIBCLANG_PATH="$PWD/llvm/clang-r547379/lib" RUST_LIB_SRC="$PWD/rtools/linux-x86/1.82.0.p2/lib/rustlib/src/rust/library"
           rustc -Vv; clang --version; bindgen --version
           o="$PWD/out"; mkdir -p "$o"; cp diagnostic/effective.config "$o/.config"
@@ -50,6 +51,8 @@ jobs:
           make "${makeargs[@]}" rust/kernel.o 2>&1 | tee kernel.log
           awk '/^[[:space:]]+[[:alnum:]_]+[[:space:]]*$/ {print $1}' common/gki/aarch64/symbols/* | sort -u > common/abi_symbollist.raw
           test -s common/abi_symbollist.raw
+          python3 -c 'import runpy; mods=runpy.run_path("common/modules.bzl")["get_gki_protected_modules_list"]("arm64"); print("\n".join(m.removesuffix(".ko") for m in mods))' > common/protected_module_names_list
+          test -s common/protected_module_names_list
           cp diagnostic/vmlinux.symvers "$o/vmlinux.symvers"
           cp diagnostic/vmlinux.symvers "$o/Module.symvers"
           make "${makeargs[@]}" drivers/android/binder/rust_binder.ko 2>&1 | tee binder.log
