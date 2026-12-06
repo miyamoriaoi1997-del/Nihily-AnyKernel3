@@ -13,7 +13,7 @@ for path in old.rglob('*'):
     if path.is_file():
         shutil.copyfile(path, crate/path.relative_to(old))
 # Keep the actual new implementations and supporting FFI headers from 120.
-for f in ('impl_flags.rs', 'ratelimit.rs', 'prelude.rs'):
+for f in ('impl_flags.rs', 'ratelimit.rs', 'prelude.rs', 'task.rs', 'types.rs'):
     shutil.copyfile(current/f,crate/f)
 # The 120 rate limiter needs the const raw spinlock initializer. Keep the
 # original implementation (including arch/config layout) intact.
