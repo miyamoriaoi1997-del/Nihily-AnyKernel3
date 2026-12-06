@@ -22,8 +22,9 @@ static DEFINE_MUTEX(nova_batch_lock);
 static struct task_struct *nova_batch_owner;
 static struct nova_batch_page nova_records[16];
 static u8 nova_inputs[16][PAGE_SIZE] __aligned(64);
-static u8 nova_outputs[16][2 * PAGE_SIZE] __aligned(64);
-static u8 nova_hash[LZ4_MEM_COMPRESS] __aligned(64);
+static u8 nova_outputs[16 * PAGE_SIZE] __aligned(64);
+static u8 nova_hash[LZ4P_HASH_MEM_SIZE] __aligned(64);
+static u32 nova_epoch_base;
 static unsigned int nova_count;
 static bool nova_batch_enabled = true;
 module_param_named(batch_enabled, nova_batch_enabled, bool, 0644);
@@ -46,12 +47,13 @@ bool nova_lz4p_begin(struct bio *bio)
 			goto skip;
 		memcpy_from_page(nova_inputs[nr], bv.bv_page, 0, PAGE_SIZE);
 		nova_records[nr].src = nova_inputs[nr];
-		nova_records[nr].dst = nova_outputs[nr];
+		nova_records[nr].dst = NULL;
 		nr++;
 	}
 	if (nr < 2 || nr * PAGE_SIZE != bio->bi_iter.bi_size)
 		goto skip;
-	nova_encode_batch(nova_records, nr, nova_hash);
+	nova_encode_batch(nova_records, nr, nova_hash, &nova_epoch_base,
+			  nova_outputs);
 	nova_count = nr;
 	WRITE_ONCE(nova_batch_owner, current);
 	return true;

@@ -4,7 +4,7 @@
 ### AnyKernel setup
 # global properties
 properties() { '
-kernel.string=Nihilys 6.12.120 R7 (Xiaomi 17 · Full LZ4P + WebUI)
+kernel.string=Nihilys 6.12.120 R8 (Xiaomi 17 · Full LZ4P-R8 + WebUI)
 do.devicecheck=0
 do.modules=0
 do.systemless=0
@@ -125,7 +125,7 @@ install_companion_module() {
 install_companion_module || true
 
 ui_print " "
-ui_print "Nihilys 6.12.120 R7 (Xiaomi 17) 刷入完成！"
-ui_print "- 内核特性: 满血 LZ4P + KPM + NoMount + BBG + SFI4 + ADIOS + BBR/FQ-CoDel"
+ui_print "Nihilys 6.12.120 R8 (Xiaomi 17) 刷入完成！"
+ui_print "- 内核特性: 满血 LZ4P-R8 (epoch_base免清零/kmalloc工作区/L1d紧凑批处理/noprfm解码) + KPM + NoMount + BBG + SFI4 + ADIOS + BBR/FQ-CoDel"
 ui_print "- 伴生模块: 满血 LZ4P & MGLRU 安全联动 WebUI v2.2（重启后在模块页点 WebUI 实时调参）"
 ui_print " "

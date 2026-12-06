@@ -30,6 +30,10 @@ for part in ('encode', 'consume', 'submit'):
     shutil.copyfile(assets / name, root / 'crypto/lz4p' / name)
 replace('crypto/lz4p/lz4p_compress.c', 'return (size_t)(dst - dst_buffer); // bytes produced\n}\n#endif', 'return (size_t)(dst - dst_buffer); // bytes produced\n}\n#include "lz4p-batch-submit.inc"\n#endif')
 replace('crypto/lz4p-crypto.c', 'static int lz4p_compress(', '#include <linux/nova_lz4p_batch.h>\n\nstatic int lz4p_compress(')
-replace('crypto/lz4p-crypto.c', '\tlen = LZ4P_compress_default(', '\tif (nova_lz4p_take(src, slen, dst, dlen))\n\t\treturn 0;\n\n\tlen = LZ4P_compress_default(')
+replace(
+    'crypto/lz4p-crypto.c',
+    '\tif (slen > LZ4_MAX_INPUT_SIZE || !capacity || capacity > INT_MAX)\n\t\treturn -EINVAL;\n',
+    '\tif (slen > LZ4_MAX_INPUT_SIZE || !capacity || capacity > INT_MAX)\n\t\treturn -EINVAL;\n\n\tif (nova_lz4p_take(src, slen, dst, dlen))\n\t\treturn 0;\n',
+)
 replace('block/blk-core.c', 'static void __submit_bio(', '#include <linux/nova_lz4p_batch.h>\n\nstatic void __submit_bio(')
 replace('block/blk-core.c', '\t\t\tdisk->fops->submit_bio(bio);', '\t\t\tbool batch = nova_lz4p_begin(bio);\n\n\t\t\tdisk->fops->submit_bio(bio);\n\t\t\tif (batch)\n\t\t\t\tnova_lz4p_end();')
