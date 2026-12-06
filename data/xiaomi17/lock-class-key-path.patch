@@ -1,0 +1,55 @@
+--- a/rust/kernel/sync.rs
++++ b/rust/kernel/sync.rs
+@@ -20,9 +20,21 @@
+ pub use lock::global::{global_lock, GlobalGuard, GlobalLock, GlobalLockBackend, GlobalLockedBy};
+ pub use lock::mutex::{new_mutex, Mutex, MutexGuard};
+ pub use lock::spinlock::{new_spinlock, new_spinlock_irq, SpinLock, SpinLockGuard, SpinLockIrq};
+-pub use lockdep::{
+-    static_lock_class,
+-    LockClassKey, //
+-};
++pub use lockdep::static_lock_class;
+ pub use locked_by::LockedBy;
+ pub use set_once::SetOnce;
++
++/// Represents a lockdep class. It's a wrapper around C's `lock_class_key`.
++#[repr(transparent)]
++pub struct LockClassKey(crate::types::Opaque<bindings::lock_class_key>);
++
++// SAFETY: `bindings::lock_class_key` is designed to be used concurrently from multiple threads and
++// provides its own synchronization.
++unsafe impl Sync for LockClassKey {}
++
++impl LockClassKey {
++    /// Returns a raw pointer to the lock class key.
++    pub fn as_ptr(&self) -> *mut bindings::lock_class_key {
++        self.0.get()
++    }
++}
+--- a/rust/kernel/sync/lockdep.rs
++++ b/rust/kernel/sync/lockdep.rs
+@@ -4,22 +4,8 @@
+ //!
+ //! C headers: [`include/linux/lockdep.h`](srctree/include/linux/lockdep.h)
+ 
+-use crate::types::Opaque;
+-
+-/// Represents a lockdep class. It's a wrapper around C's `lock_class_key`.
+-#[repr(transparent)]
+-pub struct LockClassKey(Opaque<bindings::lock_class_key>);
+-
+-// SAFETY: `bindings::lock_class_key` is designed to be used concurrently from multiple threads and
+-// provides its own synchronization.
+-unsafe impl Sync for LockClassKey {}
+-
+-impl LockClassKey {
+-    /// Returns a raw pointer to the lock class key.
+-    pub fn as_ptr(&self) -> *mut bindings::lock_class_key {
+-        self.0.get()
+-    }
+-}
++/// The lockdep class shared with the `sync` API.
++pub use super::LockClassKey;
+ 
+ /// Defines a new static lock class and returns a pointer to it.
+ #[doc(hidden)]
