@@ -1,33 +1,63 @@
-# Nihilys v2.4.0 HyperOS 4 UMMSv2 增强留存配置
-# 与 R9-MC v2 (MEMCOMP + R8 LZ4P Folio Batch) 协同：
-# 1) 放宽 UMMSv2 水线与文件缓存保底，释放 ~1.5 GB 闲置缓存给后台与 MEMCOMP 池；
-# 2) 拉长 selfcheck / pressure 冷却窗口，给足 kswapd + MEMCOMP 压缩时间，避免抢跑连杀；
-# 3) 关闭无视内存余量的大堆后台强杀，并优先压缩匿名页。
+# Nihilys v2.5.3 HyperOS 4 UMMSv2 零误杀数学调优配置
+# 基于 Xiaomi 17 (/system_ext/framework/miui-services.jar) 字节码级实证：
+# 1) determineReclaimTypes 公式为 (anon * 100 >= file * anon_over_file_prefer_pct)：
+#    原厂 100000 是故意禁用 ANON 回收，设为 100 才允许优先将匿名页压缩进 MEMCOMP；
+# 2) estimateReclaimableMemory 公式为 est = min(maxKB, speed * timeWindow_ms * 1024 / 1000)：
+#    将 pressure/launch/hot_launch 窗口拉宽至 15000ms，使 estimated 稳定覆盖 needed，从公式源头消灭提前误杀；
+# 3) 将 selfcheck_interval_ms 设为 60000ms (> 15000ms 窗口) + selfcheck_max_ticks=0，彻底封死 umms_selfcheck 连环点杀；
+# 4) 真遇到极端内存枯竭时，底层原生 lmkd (ro.lmk.swap_free_low_percentage=0) 与内核 OOM 仍提供完整安全兜底。
 
-# 优先回收/压缩匿名页，最大化发挥 MEMCOMP 2.6x~3.0x 压缩比
+# 激活 ANON 优先压缩进 MEMCOMP（anon*100 >= file*100 即优先走 ANON）
 persist.sys.umms.anon_over_file_prefer_pct=100
 
-# 拉长异步回收与压杀窗口，防止 UMMSv2 每 10-200ms 连环抢杀后台
-persist.sys.umms.launch_time_scale=1500
-persist.sys.umms.hot_launch_window_ms=2500
-persist.sys.umms.pressure_window_ms=2500
-persist.sys.umms.scheduled_window_ms=2500
-persist.sys.umms.selfcheck_interval_ms=3000
-persist.sys.umms.pressure_cooldown_ms=4000
+# 15s 异步回收预算窗口（从数学公式上保证 estimated >= needed，不再 1ms 抢杀后台）
+persist.sys.umms.launch_time_scale=100
+persist.sys.umms.launch_memory_scale=50
+persist.sys.umms.hot_launch_scale=25
+persist.sys.umms.launch_window_ms=15000
+persist.sys.umms.launch_game_window_ms=15000
+persist.sys.umms.hot_launch_window_ms=15000
+persist.sys.umms.pressure_window_ms=15000
+persist.sys.umms.pressure_cooldown_ms=5000
 persist.sys.umms.launch_dequeue_cooldown_ms=1000
 
-# 降低 UMMSv2 空闲内存下限（配合内核 watermark_scale_factor=25，将 UMMS target 从 131MB 降至 ~95MB，消除 SwapTotal=0 下 2~32MB 微小缺口误杀）
+# 彻底封死 umms_selfcheck（间隔 60s >> 15s 窗口，且 max_ticks=0）+ 关闭周期扫杀 + 开启 kswapd 补偿
+persist.sys.umms.selfcheck_interval_ms=60000
+persist.sys.umms.selfcheck_max_ticks=0
+persist.sys.umms.selfcheck.kswapd_compensation=true
+persist.sys.umms.scheduled_enable=false
+
+# 完整同步拉高 5 档 PSI 门槛（psiFullAvg10ToLevel 从 l5 倒序判定）+ 锁死 kswapd/deficit 降档
+persist.sys.umms.default_min_adj=950
+persist.sys.umms.minadj.psi.l1=25
+persist.sys.umms.minadj.psi.l2=40
+persist.sys.umms.minadj.psi.l3=55
+persist.sys.umms.minadj.psi.l4=70
+persist.sys.umms.minadj.psi.l5=85
+persist.sys.umms.minadj.kswapd.weak_ratio=80
+persist.sys.umms.minadj.kswapd.strong_ratio=95
+persist.sys.umms.minadj.deficit.l2_multiplier=6
+persist.sys.umms.minadj.mempool.warn_pct=20
+persist.sys.umms.minadj.mempool.crit_pct=5
+
+# 启动健康跳过双门槛：1.5GB 需求/缺口内且内存健康时跳过启动前抢杀
+persist.sys.umms.launch_good_skip=true
+persist.sys.umms.launch_good_max_demand_kb=1572864
+persist.sys.umms.launch_good_max_deficit_kb=1572864
+
+# 水线保底与可回收估算空间下限（释放 >1.3GB 估算 ANON/FILE 异步回收额度）
 persist.sys.umms.high_floor=65536
 persist.sys.umms.low_floor=49152
+persist.sys.umms.anon_extreme_kb=524288
+persist.sys.umms.anon_health_kb=786432
+persist.sys.umms.file_extreme_kb=655360
+persist.sys.umms.file_health_kb=917504
+persist.sys.umms.file_comfort_kb=1048576
 
-# 放宽文件缓存保底（1.00G / 1.125G / 1.25G），在纯 16GB RAM 下给予 UMMS 充足的文件异步回收余量，防止抢杀后台
-persist.sys.umms.file_extreme_kb=1048576
-persist.sys.umms.file_health_kb=1179648
-persist.sys.umms.file_comfort_kb=1310720
-
-# 提高 PSI 触发门槛 & 800MB 启动缺口内且内存健康时不提前杀后台
-persist.sys.umms.minadj.psi.l1=20
-persist.sys.umms.launch_good_max_deficit_kb=819200
+# 单次最大杀进程数压至 1 + 杀前等待 500ms + 10 分钟内后台优先跳过
+persist.sys.umms.max_kill_count=1
+persist.sys.umms.kill_wait_ms=500
+persist.sys.umms.skip_recent_bg_time_ms=600000
 
 # 关闭与内存压力无关的大堆内存后台强杀
 persist.sys.kill_heap_exception_app_enable=false
