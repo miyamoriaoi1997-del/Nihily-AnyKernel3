@@ -38,23 +38,30 @@ MC_UFS_ACTIVE=false; MC_UFS_TOT_MB=0; MC_UFS_USED_MB=0; MC_WB_PAYLOADS=0
 R10_PRESENT=false; R10_MODE=4; R10_TIER=0; R10_AVAIL_PCT=50
 R10_LZ_RAW=0; R10_LZ_XF=0; R10_Z_RAW=0; R10_Z_XF=0; R10_RESCUED=0; R10_SKIP=0
 R10_ENC_LZ_NS=0; R10_ENC_Z_NS=0; R10_DEC_LZ_NS=0; R10_DEC_Z_NS=0
+R10_PAR_BYPASS=0; R10_ZSTD_CONC=4; R10_ZSTD_THROT=0; R10_HAS_CONC=false
+if [ -e /sys/module/lz4p_nova/parameters/zstd_max_conc ]; then
+  R10_HAS_CONC=true
+fi
 if [ -r /sys/module/lz4p_nova/parameters/r10_stats ]; then
   R10_PRESENT=true
   eval "$(awk '
-    $1=="mode"                 { m=$2+0 }
-    $1=="auto_tier"            { t=$2+0 }
-    $1=="avail_pct"            { ap=$2+0 }
-    $1=="lz4p_raw_pages"       { lr=$2+0 }
-    $1=="lz4p_xform_pages"     { lx=$2+0 }
-    $1=="zstd_raw_pages"       { zr=$2+0 }
-    $1=="zstd_xform_pages"     { zx=$2+0 }
-    $1=="huge_rescued_pages"   { hr=$2+0 }
-    $1=="high_entropy_skips"   { hs=$2+0 }
-    $1=="enc_lz4p_avg_ns"      { el=$2+0 }
-    $1=="enc_zstd_avg_ns"      { ez=$2+0 }
-    $1=="dec_lz4p_avg_ns"      { dl=$2+0 }
-    $1=="dec_zstd_avg_ns"      { dz=$2+0 }
-    END { printf "R10_MODE=%d R10_TIER=%d R10_AVAIL_PCT=%d R10_LZ_RAW=%.0f R10_LZ_XF=%.0f R10_Z_RAW=%.0f R10_Z_XF=%.0f R10_RESCUED=%.0f R10_SKIP=%.0f R10_ENC_LZ_NS=%.0f R10_ENC_Z_NS=%.0f R10_DEC_LZ_NS=%.0f R10_DEC_Z_NS=%.0f\n", m, t, ap, lr, lx, zr, zx, hr, hs, el, ez, dl, dz }
+    $1=="mode"                    { m=$2+0 }
+    $1=="auto_tier"               { t=$2+0 }
+    $1=="avail_pct"               { ap=$2+0 }
+    $1=="lz4p_raw_pages"          { lr=$2+0 }
+    $1=="lz4p_xform_pages"        { lx=$2+0 }
+    $1=="zstd_raw_pages"          { zr=$2+0 }
+    $1=="zstd_xform_pages"        { zx=$2+0 }
+    $1=="huge_rescued_pages"      { hr=$2+0 }
+    $1=="high_entropy_skips"      { hs=$2+0 }
+    $1=="parallel_bypass_batches" { pb=$2+0 }
+    $1=="zstd_max_conc"           { zc=$2+0; has_zc=1 }
+    $1=="zstd_conc_throttled"     { zt=$2+0 }
+    $1=="enc_lz4p_avg_ns"         { el=$2+0 }
+    $1=="enc_zstd_avg_ns"         { ez=$2+0 }
+    $1=="dec_lz4p_avg_ns"         { dl=$2+0 }
+    $1=="dec_zstd_avg_ns"         { dz=$2+0 }
+    END { if (!has_zc) zc=4; printf "R10_MODE=%d R10_TIER=%d R10_AVAIL_PCT=%d R10_LZ_RAW=%.0f R10_LZ_XF=%.0f R10_Z_RAW=%.0f R10_Z_XF=%.0f R10_RESCUED=%.0f R10_SKIP=%.0f R10_PAR_BYPASS=%.0f R10_ZSTD_CONC=%d R10_ZSTD_THROT=%.0f R10_ENC_LZ_NS=%.0f R10_ENC_Z_NS=%.0f R10_DEC_LZ_NS=%.0f R10_DEC_Z_NS=%.0f\n", m, t, ap, lr, lx, zr, zx, hr, hs, pb, zc, zt, el, ez, dl, dz }
   ' /sys/module/lz4p_nova/parameters/r10_stats 2>/dev/null)"
 fi
 ZRAM_ACTIVE=false
@@ -220,7 +227,11 @@ cat <<EOF
     "r10_enc_lz_ns": $R10_ENC_LZ_NS,
     "r10_enc_z_ns": $R10_ENC_Z_NS,
     "r10_dec_lz_ns": $R10_DEC_LZ_NS,
-    "r10_dec_z_ns": $R10_DEC_Z_NS
+    "r10_dec_z_ns": $R10_DEC_Z_NS,
+    "r10_par_bypass": $R10_PAR_BYPASS,
+    "r10_has_conc": $R10_HAS_CONC,
+    "r10_zstd_conc": $R10_ZSTD_CONC,
+    "r10_zstd_throt": $R10_ZSTD_THROT
   },
   "zram": {
     "alg": "$(json_esc "$ALG")",

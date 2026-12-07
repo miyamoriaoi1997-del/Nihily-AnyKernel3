@@ -1,10 +1,8 @@
-
 (() => {
   let cbSeq = 0;
   let dirty = false;
-  let currentPreset = "balanced";
+  let currentPreset = "retention";
   let autoRefresh = true;
-  let timer = null;
 
   const MOD_PRIMARY = "/data/adb/modules/nihilys_lz4p_retention";
   const MOD_UPDATE = "/data/adb/modules_update/nihilys_lz4p_retention";
@@ -12,36 +10,54 @@
   const CFG_FILE = `${CFG_DIR}/config.env`;
   const LOG_FILE = `${CFG_DIR}/status.log`;
 
-  const PRESETS = {
-    balanced: {
-      BATCH_ENABLED: "Y", MEMCOMP_BATCH: "Y", MEMCOMP_REPLACE_ZRAM: 1, MTHP_16K: "always", MTHP_32K: "madvise", MTHP_64K: "always", MTHP_2M: "madvise",
-      ZRAM_READ_AHEAD_KB: 0, VM_PAGE_CLUSTER: 0,
-      MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 500, VMA_RA_BOUNDARY: 1,
-      VM_SWAPPINESS: 160, MEMCG_APP_SWAP: 160, MEMCG_FREEZE_SWAP: 180, MEMCG_CRIT_SWAP: 130, MEMCG_GAME_SWAP: 100,
-      VM_VFS_CACHE_PRESSURE: 60, VM_WATERMARK_SCALE: 50, VM_DIRTY_WRITEBACK: 1500, SDA_SCHEDULER: "keep"
+  const MODE_META = {
+    4: {
+      name: "动态融合引擎 · 全自动无级变速",
+      tip: "前台高优/渲染线程永远锁死微秒级 LZ4P，后台随可用内存平滑切入无锁 ZSTD-L1"
     },
-    retention: {
-      BATCH_ENABLED: "Y", MEMCOMP_BATCH: "Y", MEMCOMP_REPLACE_ZRAM: 1, MTHP_16K: "always", MTHP_32K: "madvise", MTHP_64K: "always", MTHP_2M: "madvise",
-      ZRAM_READ_AHEAD_KB: 0, VM_PAGE_CLUSTER: 0,
-      MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 100, VMA_RA_BOUNDARY: 1,
-      VM_SWAPPINESS: 200, MEMCG_APP_SWAP: 200, MEMCG_FREEZE_SWAP: 200, MEMCG_CRIT_SWAP: 160, MEMCG_GAME_SWAP: 120,
-      VM_VFS_CACHE_PRESSURE: 80, VM_WATERMARK_SCALE: 37, VM_DIRTY_WRITEBACK: 1500, SDA_SCHEDULER: "keep"
+    2: {
+      name: "动态融合引擎 · 双模平衡",
+      tip: "常规易压页直接 LZ4P 放行，顽固大页自动升级单遍 ZSTD-L1"
     },
-    gaming: {
-      BATCH_ENABLED: "Y", MEMCOMP_BATCH: "Y", MEMCOMP_REPLACE_ZRAM: 1, MTHP_16K: "always", MTHP_32K: "madvise", MTHP_64K: "always", MTHP_2M: "madvise",
-      ZRAM_READ_AHEAD_KB: 0, VM_PAGE_CLUSTER: 0,
-      MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 500, VMA_RA_BOUNDARY: 1,
-      VM_SWAPPINESS: 120, MEMCG_APP_SWAP: 120, MEMCG_FREEZE_SWAP: 160, MEMCG_CRIT_SWAP: 100, MEMCG_GAME_SWAP: 60,
-      VM_VFS_CACHE_PRESSURE: 75, VM_WATERMARK_SCALE: 45, VM_DIRTY_WRITEBACK: 1500, SDA_SCHEDULER: "keep"
+    3: {
+      name: "动态融合引擎 · 极限压榨",
+      tip: "后台全量走单遍 ZSTD-L1 与强指针预变换，前台高优仍保底极速 LZ4P"
     },
-    stock: {
-      BATCH_ENABLED: "Y", MEMCOMP_BATCH: "N", MEMCOMP_REPLACE_ZRAM: 0, MTHP_16K: "never", MTHP_32K: "never", MTHP_64K: "never", MTHP_2M: "inherit",
-      ZRAM_READ_AHEAD_KB: 128, VM_PAGE_CLUSTER: 0,
-      MGLRU_ENABLE: 0, MGLRU_MIN_TTL_MS: 500, VMA_RA_BOUNDARY: 0,
-      VM_SWAPPINESS: 100, MEMCG_APP_SWAP: 100, MEMCG_FREEZE_SWAP: 60, MEMCG_CRIT_SWAP: 100, MEMCG_GAME_SWAP: 100,
-      VM_VFS_CACHE_PRESSURE: 100, VM_WATERMARK_SCALE: 37, VM_DIRTY_WRITEBACK: 500, SDA_SCHEDULER: "cpq"
+    1: {
+      name: "动态融合引擎 · 纯极速省电",
+      tip: "仅使用 ARM64 NEON 结构预变换 + LZ4P，零 ZSTD 算力开销，极速解压"
+    },
+    0: {
+      name: "经典基准 · 极速 LZ4P-R10",
+      tip: "纯改良 11-bit 哈希 LZ4P 单算法模式，便于对照测试"
     }
   };
+
+  const PRESETS = {
+    retention: {
+      R10_CODEC_MODE: 4, R10_ZSTD_MAX_CONC: 4, MEMCOMP_BATCH: "Y",
+      MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 100,
+      VM_SWAPPINESS: 200, MEMCG_APP_SWAP: 200, MEMCG_FREEZE_SWAP: 200,
+      MEMCG_CRIT_SWAP: 160, MEMCG_GAME_SWAP: 120,
+      VM_VFS_CACHE_PRESSURE: 80, VM_WATERMARK_SCALE: 35
+    },
+    balanced: {
+      R10_CODEC_MODE: 4, R10_ZSTD_MAX_CONC: 3, MEMCOMP_BATCH: "Y",
+      MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 300,
+      VM_SWAPPINESS: 150, MEMCG_APP_SWAP: 150, MEMCG_FREEZE_SWAP: 180,
+      MEMCG_CRIT_SWAP: 120, MEMCG_GAME_SWAP: 90,
+      VM_VFS_CACHE_PRESSURE: 70, VM_WATERMARK_SCALE: 45
+    },
+    gaming: {
+      R10_CODEC_MODE: 4, R10_ZSTD_MAX_CONC: 3, MEMCOMP_BATCH: "Y",
+      MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 500,
+      VM_SWAPPINESS: 120, MEMCG_APP_SWAP: 120, MEMCG_FREEZE_SWAP: 160,
+      MEMCG_CRIT_SWAP: 100, MEMCG_GAME_SWAP: 60,
+      VM_VFS_CACHE_PRESSURE: 70, VM_WATERMARK_SCALE: 45
+    }
+  };
+
+  const $ = (id) => document.getElementById(id);
 
   function exec(cmd) {
     return new Promise((resolve) => {
@@ -71,13 +87,18 @@
     }
   }
 
-  const $ = (id) => document.getElementById(id);
+  function fmtCount(n) {
+    n = Number(n || 0);
+    if (n >= 1e6) return `${(n / 1e6).toFixed(2)}M`;
+    if (n >= 1e4) return `${(n / 1e4).toFixed(1)}万`;
+    return String(n);
+  }
 
   function setDirty(flag, msg) {
     dirty = flag;
     const el = $("dock-status");
     el.className = flag ? "dock-text dirty" : "dock-text";
-    el.textContent = msg || (flag ? "有未保存的参数修改" : "所有参数已与内核同步");
+    el.textContent = msg || (flag ? "参数已修改，点击右侧保存生效" : "所有参数已与内核同步");
   }
 
   function highlightPreset(name) {
@@ -87,30 +108,33 @@
     });
   }
 
-  function syncRangeLabels() {
-    $("val-ttl").textContent = `${$("cfg-ttl").value} ms`;
+  function syncUfsVisibility() {
+    const show = $("cfg-mc-ufs").checked;
+    $("row-mc-ufs-size").classList.toggle("hidden", !show);
+  }
+
+  function syncLabels() {
+    const conc = Number($("cfg-conc").value);
+    $("val-conc").textContent = conc === 0 ? "不限" : `${conc} 路`;
     $("val-swap").textContent = $("cfg-swap").value;
+    $("val-wsf").textContent = $("cfg-wsf").value;
     $("val-mc-app").textContent = $("cfg-mc-app").value;
     $("val-mc-frz").textContent = $("cfg-mc-frz").value;
     $("val-mc-crit").textContent = $("cfg-mc-crit").value;
     $("val-mc-game").textContent = $("cfg-mc-game").value;
+    $("val-ttl").textContent = `${$("cfg-ttl").value} ms`;
     $("val-vfs").textContent = $("cfg-vfs").value;
-    $("val-wsf").textContent = $("cfg-wsf").value;
+    const meta = MODE_META[Number($("cfg-r10-mode").value)] || MODE_META[4];
+    $("mode-tip").textContent = meta.tip;
+    syncUfsVisibility();
   }
 
   function fillFormFromPreset(p, name) {
-    $("cfg-batch").checked = p.BATCH_ENABLED === "Y";
-    $("cfg-mc-batch").checked = (p.MEMCOMP_BATCH || "Y") === "Y";
-    $("cfg-mc-replace").checked = Number(p.MEMCOMP_REPLACE_ZRAM ?? 1) === 1;
-    $("cfg-mthp16").value = p.MTHP_16K;
-    $("cfg-mthp32").value = p.MTHP_32K;
-    $("cfg-mthp64").value = p.MTHP_64K;
-    $("cfg-mthp2m").value = p.MTHP_2M;
-    $("cfg-zra").value = String(p.ZRAM_READ_AHEAD_KB);
-    $("cfg-pc").value = String(p.VM_PAGE_CLUSTER);
+    $("cfg-r10-mode").value = String(p.R10_CODEC_MODE);
+    $("cfg-conc").value = String(p.R10_ZSTD_MAX_CONC);
+    $("cfg-mc-batch").checked = p.MEMCOMP_BATCH === "Y";
     $("cfg-mglru").checked = Number(p.MGLRU_ENABLE) === 1;
     $("cfg-ttl").value = String(p.MGLRU_MIN_TTL_MS);
-    $("cfg-vma").checked = Number(p.VMA_RA_BOUNDARY) === 1;
     $("cfg-swap").value = String(p.VM_SWAPPINESS);
     $("cfg-mc-app").value = String(p.MEMCG_APP_SWAP);
     $("cfg-mc-frz").value = String(p.MEMCG_FREEZE_SWAP);
@@ -118,116 +142,116 @@
     $("cfg-mc-game").value = String(p.MEMCG_GAME_SWAP);
     $("cfg-vfs").value = String(p.VM_VFS_CACHE_PRESSURE);
     $("cfg-wsf").value = String(p.VM_WATERMARK_SCALE);
-    $("cfg-dwb").value = String(p.VM_DIRTY_WRITEBACK);
-    $("cfg-sda").value = p.SDA_SCHEDULER;
-    syncRangeLabels();
+    syncLabels();
     highlightPreset(name);
   }
 
   function renderTelemetry(d, updateControls) {
     const mc = d.memcomp || { present: false };
     $("kernel-ver").textContent = `内核 ${d.kernel || "--"}`;
-    $("brand-badge").textContent = mc.r10_present ? "R10·MC" : (mc.present ? "R9·MC" : "R8");
-    $("row-mc-batch").style.display = mc.present ? "" : "none";
+
+    // 动态识别版本徽章
+    const badge = mc.r10_has_conc ? "R10.2" : (mc.r10_present ? "R10" : (mc.present ? "R9·MC" : "R8"));
+    $("brand-badge").textContent = badge;
     $("row-r10-mode").style.display = mc.r10_present ? "" : "none";
-    $("row-mc-replace").style.display = mc.present ? "" : "none";
+    $("row-zstd-conc").style.display = mc.r10_has_conc ? "" : "none";
+    $("row-mc-batch").style.display = mc.present ? "" : "none";
     $("row-mc-ufs").style.display = mc.present ? "" : "none";
-    $("row-mc-ufs-size").style.display = mc.present ? "" : "none";
+    $("mix-wrap").style.display = mc.r10_present ? "" : "none";
+
+    // 首页主标题：展示动态融合算法而非仅 lz4p
     if (mc.r10_present) {
+      const mMeta = MODE_META[mc.r10_mode ?? 4] || MODE_META[4];
+      $("hero-engine-name").textContent = mMeta.name;
       const tierNames = ["轻载极速", "中载双模", "高压极限"];
-      const tName = tierNames[mc.r10_tier] || "自动";
-      const totP = (mc.r10_lz_raw || 0) + (mc.r10_lz_xf || 0) + (mc.r10_z_raw || 0) + (mc.r10_z_xf || 0);
-      const zPct = totP > 0 ? (((mc.r10_z_raw + mc.r10_z_xf) * 100.0) / totP).toFixed(1) : "0.0";
-      const xfPct = totP > 0 ? (((mc.r10_lz_xf + mc.r10_z_xf) * 100.0) / totP).toFixed(1) : "0.0";
+      const tIdx = Math.min(2, Math.max(0, Number(mc.r10_tier || 0)));
+      const pill = $("hero-tier-pill");
+      pill.textContent = `${tierNames[tIdx]} · 可用 ${mc.r10_avail_pct}%`;
+      pill.className = `tier-pill t${tIdx}`;
+
+      const lzP = (mc.r10_lz_raw || 0) + (mc.r10_lz_xf || 0);
+      const zsP = (mc.r10_z_raw || 0) + (mc.r10_z_xf || 0);
+      const xfP = (mc.r10_lz_xf || 0) + (mc.r10_z_xf || 0);
+      const tot = lzP + zsP;
+      const lzPct = tot > 0 ? (lzP * 100.0 / tot) : 100.0;
+      const zsPct = tot > 0 ? (zsP * 100.0 / tot) : 0.0;
+      const xfPct = tot > 0 ? (xfP * 100.0 / tot) : 0.0;
+
+      $("pct-lz").textContent = `${lzPct.toFixed(1)}%`;
+      $("pct-zs").textContent = `${zsPct.toFixed(1)}%`;
+      $("pct-xf").textContent = `${xfPct.toFixed(1)}%`;
+      $("seg-lz").style.width = `${lzPct.toFixed(1)}%`;
+      $("seg-zs").style.width = `${zsPct.toFixed(1)}%`;
+
       const encLz = ((mc.r10_enc_lz_ns || 0) / 1000.0).toFixed(1);
-      const encZ = ((mc.r10_enc_z_ns || 0) / 1000.0).toFixed(1);
       const decLz = ((mc.r10_dec_lz_ns || 0) / 1000.0).toFixed(1);
+      const encZ = ((mc.r10_enc_z_ns || 0) / 1000.0).toFixed(1);
       const decZ = ((mc.r10_dec_z_ns || 0) / 1000.0).toFixed(1);
-      $("r10-live-desc").textContent =
-        `自动挡位:${tName}(可用${mc.r10_avail_pct}%) · ZSTD占比:${zPct}% · 预变换:${xfPct}% · 救回大页:${mc.r10_rescued} · 实测编/解 LZ4P ${encLz}/${decLz}µs · ZSTD ${encZ}/${decZ}µs`;
-    }
-    if (mc.present) {
-      $("ufs-swap-desc").textContent = mc.ufs_swap_active
-        ? `已挂载 ${mc.ufs_swap_total_mb} MB · 已落盘 ${mc.ufs_swap_used_mb.toFixed(1)} MB · 回写块 ${mc.wb_payloads}`
-        : "默认关闭（纯内存零闪存损耗）；开启后将极冷压缩块打包落盘到 UFS 提升极限保活";
+      $("stat-speed").textContent = `LZ4P ${encLz} / ${decLz} µs`;
+      $("stat-speed-sub").textContent = `ZSTD ${encZ} / ${decZ} µs`;
+
+      const concTxt = mc.r10_has_conc
+        ? (Number(mc.r10_zstd_conc) === 0 ? "并发不限" : `${mc.r10_zstd_conc} 路护栏`)
+        : "32 路无锁并行";
+      $("stat-guard").textContent = concTxt;
+      $("stat-guard-sub").textContent = mc.r10_has_conc
+        ? `救回 ${fmtCount(mc.r10_rescued)} 页 · 限流 ${fmtCount(mc.r10_zstd_throt)} 次`
+        : `救回 ${fmtCount(mc.r10_rescued)} 页 · 并行 ${fmtCount(mc.r10_par_bypass)} 批`;
+    } else if (mc.present) {
+      $("hero-engine-name").textContent = `MEMCOMP 内存压缩引擎 (${mc.compressor || "lz4p"})`;
+      $("hero-tier-pill").textContent = "标准模式";
+    } else {
+      $("hero-engine-name").textContent = `ZRAM 压缩引擎 (${d.zram.alg || "lz4p"})`;
+      $("hero-tier-pill").textContent = "ZRAM";
     }
 
     if (mc.present) {
-      $("hero-backend-label").textContent = mc.zram_active ? "MEMCOMP (⚠ zram0 仍活跃)" : "MEMCOMP 内存压缩池 (zram0 已取代)";
-      $("zram-alg").textContent = `${mc.compressor || "lz4p"}`;
       $("zram-orig").textContent = mc.orig_mb.toFixed(1);
-      $("hero-unit").innerHTML = `MB 逻辑 (压缩后 ${mc.comp_mb.toFixed(1)} MB)`;
+      $("hero-unit").textContent = `MB 逻辑 (已压至 ${mc.comp_mb.toFixed(1)} MB)`;
       $("zram-ratio").textContent = `${mc.ratio.toFixed(2)}x`;
-      const memPct = d.meminfo.total_mb > 0 ? (mc.pool_mb * 100.0 / d.meminfo.total_mb) : 0;
-      $("zram-bar").style.width = `${Math.min(100, Math.max(2, memPct * 2.5))}%`;
-      $("zram-pool").textContent = `${mc.pool_mb.toFixed(1)} MB`;
-      $("hero-mid-lbl").textContent = "池实效比";
-      $("zram-util").textContent = `${mc.pool_eff.toFixed(2)}x`;
-      $("batch-title").textContent = "R8 Folio 批处理提交";
-      $("batch-pages").textContent = `${mc.committed_pages} 页`;
-      $("batch-detail").textContent = `批次:${mc.started_batches}/${mc.eligible_batches} · 编码:${mc.encoded_pages} · ${mc.ns_per_page}ns/页`;
+      $("hero-sub").textContent = `物理池 ${mc.pool_mb.toFixed(1)} MB · 池实效 ${mc.pool_eff.toFixed(2)}x · 可用 ${(d.meminfo.avail_mb / 1024).toFixed(2)} GB`;
+      $("ufs-swap-desc").textContent = mc.ufs_swap_active
+        ? `已挂载 ${mc.ufs_swap_total_mb} MB · 已落盘 ${mc.ufs_swap_used_mb.toFixed(1)} MB · 回写块 ${mc.wb_payloads}`
+        : "默认关闭（纯内存零闪存损耗）；开启后可将极冷压缩块打包落盘扩展容量";
     } else {
-      $("hero-backend-label").textContent = "ZRAM 实时利用率";
-      $("zram-alg").textContent = d.zram.alg || "--";
       $("zram-orig").textContent = d.zram.orig_mb.toFixed(1);
-      $("hero-unit").innerHTML = `MB / <span id="zram-disk">${d.zram.disk_gb.toFixed(0)}</span> GiB`;
+      $("hero-unit").textContent = `MB / ${d.zram.disk_gb.toFixed(0)} GiB`;
       $("zram-ratio").textContent = `${d.zram.ratio.toFixed(2)}x`;
-      $("zram-bar").style.width = `${Math.min(100, Math.max(1.5, d.zram.util_pct))}%`;
-      $("zram-pool").textContent = `${d.zram.pool_mb.toFixed(1)} MB`;
-      $("hero-mid-lbl").textContent = "利用率";
-      $("zram-util").textContent = `${d.zram.util_pct.toFixed(1)}%`;
-      $("batch-title").textContent = "NEON 批量换出";
-      $("batch-pages").textContent = `${d.mthp.batch_pages} 页`;
-      $("batch-detail").textContent = `16K:${d.mthp.swpout_16k} · 32K:${d.mthp.swpout_32k} · 64K:${d.mthp.swpout_64k} (回退:${d.mthp.fallback})`;
+      $("hero-sub").textContent = `物理池 ${d.zram.pool_mb.toFixed(1)} MB · 利用率 ${d.zram.util_pct.toFixed(1)}%`;
     }
+
     $("mem-avail").textContent = `${(d.meminfo.avail_mb / 1024).toFixed(2)} GB`;
-    const scTag = d.mm.smart_cache === 0
-      ? (d.mm.smart_cache_locked ? "smart_cache:0(已锁)" : "smart_cache:0")
-      : `smart_cache:${d.mm.smart_cache}(原厂)`;
-    $("mglru-state").textContent = d.mm.mglru_on ? `MGLRU ${d.mm.mglru}` : `传统 LRU (原厂)`;
-    $("vma-state").textContent = `${scTag} · VMA:${d.mm.vma_ra_boundary ? "开" : "关"}`;
-    $("memcg-sync").textContent = `${d.memcg.uid_sync}/${d.memcg.uid_total} 组`;
-    $("memcg-detail").textContent = `app:${d.memcg.mimd} · 冻结:${d.memcg.freeze} · 游戏:${d.memcg.game}`;
-    $("mem-anon").textContent = `${(d.meminfo.anon_mb / 1024).toFixed(2)} GB`;
-    $("mem-cached").textContent = `缓存 ${(d.meminfo.cached_mb / 1024).toFixed(2)} GB · OOM ${d.meminfo.oom_kill}`;
+    $("mem-detail").textContent = `活跃匿名 ${(d.meminfo.anon_mb / 1024).toFixed(2)} GB · OOM ${d.meminfo.oom_kill}`;
+    $("mglru-state").textContent = d.mm.mglru_on ? `MGLRU ${d.mm.mglru}` : "传统 LRU";
+    $("batch-detail").textContent = mc.present
+      ? `批处理 ${fmtCount(mc.committed_pages)} 页 · 应用组 ${d.memcg.uid_sync}/${d.memcg.uid_total}`
+      : `mTHP ${fmtCount(d.mthp.batch_pages)} 页 · 应用组 ${d.memcg.uid_sync}/${d.memcg.uid_total}`;
 
     const setChip = (id, text, cls) => {
       const el = $(id);
+      if (!el) return;
       el.textContent = text;
       el.className = `chip ${cls}`;
     };
-    if (mc.present) {
-      setChip("chip-batch", `MC FolioBatch ${mc.batch_enabled}`, mc.batch_enabled === "Y" ? "ok" : "warn");
+    setChip("chip-engine", mc.r10_present ? `${badge} 动态融合` : "MEMCOMP", "ok");
+    if (mc.r10_has_conc) {
+      setChip("chip-guard", Number(mc.r10_zstd_conc) === 0 ? "并发不限" : `护栏 ${mc.r10_zstd_conc} 路`, "ok");
     } else {
-      setChip("chip-batch", `LZ4P Batch ${d.zram.batch_enabled}`, d.zram.batch_enabled === "Y" ? "ok" : "warn");
+      setChip("chip-guard", `MGLRU ${d.mm.mglru_on ? "开" : "关"}`, d.mm.mglru_on ? "ok" : "warn");
     }
-    setChip("chip-sfi", `sda:${d.system.sda_sched} SFI=${d.system.sfi_tag_limit}`, d.system.sfi_tag_limit === "1" ? "ok" : "");
-    setChip("chip-net", `${d.system.tcp_cc}/${d.system.qdisc}`, d.system.tcp_cc === "bbr" ? "ok" : "");
-    setChip("chip-bbg", d.system.bbg ? "BBG 已激活" : "BBG 未开", d.system.bbg ? "ok" : "warn");
-    setChip("chip-nm", `NoMount v${d.system.nomount}`, d.system.nomount !== "N/A" ? "ok" : "");
+    setChip("chip-bbg", d.system.bbg ? "BBG 激活" : "BBG 未开", d.system.bbg ? "ok" : "warn");
     setChip("chip-kpm", d.system.kpm_host === "none" ? "KPM 未驻留" : `KPM ${d.system.kpm_host}`, d.system.kpm_host === "none" ? "warn" : "ok");
 
     if (updateControls && !dirty) {
-      $("cfg-batch").checked = d.zram.batch_enabled === "Y";
       if (mc.present) {
         $("cfg-mc-batch").checked = mc.batch_enabled === "Y";
-        $("cfg-mc-replace").checked = Number(mc.replace_zram) === 1;
-        if (mc.r10_present) {
-          $("cfg-r10-mode").value = String(mc.r10_mode ?? 4);
-        }
+        if (mc.r10_present) $("cfg-r10-mode").value = String(mc.r10_mode ?? 4);
+        if (mc.r10_has_conc) $("cfg-conc").value = String(mc.r10_zstd_conc ?? 4);
         $("cfg-mc-ufs").checked = Number(mc.ufs_swap_cfg || 0) === 1;
-        const ufsGb = Math.max(1, Math.min(64, parseInt(mc.ufs_swap_gb, 10) || 8));
-        $("cfg-mc-ufs-gb").value = String(ufsGb);
+        $("cfg-mc-ufs-gb").value = String(Math.max(1, Math.min(64, parseInt(mc.ufs_swap_gb, 10) || 8)));
       }
-      if (["always", "madvise", "inherit", "never"].includes(d.mthp.k16)) $("cfg-mthp16").value = d.mthp.k16;
-      if (["always", "madvise", "inherit", "never"].includes(d.mthp.k32)) $("cfg-mthp32").value = d.mthp.k32;
-      if (["always", "madvise", "inherit", "never"].includes(d.mthp.k64)) $("cfg-mthp64").value = d.mthp.k64;
-      if (["always", "madvise", "inherit", "never"].includes(d.mthp.m2)) $("cfg-mthp2m").value = d.mthp.m2;
-      $("cfg-zra").value = String(d.zram.read_ahead_kb);
-      $("cfg-pc").value = String(d.zram.page_cluster);
       $("cfg-mglru").checked = !!d.mm.mglru_on;
       $("cfg-ttl").value = String(d.mm.min_ttl_ms);
-      $("cfg-vma").checked = Number(d.mm.vma_ra_boundary) === 1;
       $("cfg-swap").value = String(d.mm.swappiness);
       $("cfg-mc-app").value = String(d.memcg.mimd);
       $("cfg-mc-frz").value = String(d.memcg.freeze);
@@ -235,10 +259,8 @@
       $("cfg-mc-game").value = String(d.memcg.game);
       $("cfg-vfs").value = String(d.mm.vfs_cache_pressure);
       $("cfg-wsf").value = String(d.mm.watermark_scale);
-      $("cfg-dwb").value = String(d.mm.dirty_writeback);
-      $("cfg-sda").value = d.system.sda_cfg || "keep";
-      syncRangeLabels();
-      highlightPreset(d.preset || "custom");
+      syncLabels();
+      highlightPreset(PRESETS[d.preset] ? d.preset : "custom");
     }
   }
 
@@ -267,21 +289,22 @@
 
     const lines = [
       `PRESET=${currentPreset}`,
-      `BATCH_ENABLED=${$("cfg-batch").checked ? "Y" : "N"}`,
+      `BATCH_ENABLED=N`,
       `MEMCOMP_BATCH=${$("cfg-mc-batch").checked ? "Y" : "N"}`,
-      `MEMCOMP_REPLACE_ZRAM=${$("cfg-mc-replace").checked ? "1" : "0"}`,
+      `MEMCOMP_REPLACE_ZRAM=1`,
       `R10_CODEC_MODE=${$("cfg-r10-mode").value}`,
+      `R10_ZSTD_MAX_CONC=${$("cfg-conc").value}`,
       `MEMCOMP_UFS_SWAP=${$("cfg-mc-ufs").checked ? "1" : "0"}`,
       `MEMCOMP_UFS_SWAP_GB=${Math.max(1, Math.min(64, parseInt($("cfg-mc-ufs-gb").value, 10) || 8))}`,
-      `MTHP_16K=${$("cfg-mthp16").value}`,
-      `MTHP_32K=${$("cfg-mthp32").value}`,
-      `MTHP_64K=${$("cfg-mthp64").value}`,
-      `MTHP_2M=${$("cfg-mthp2m").value}`,
-      `ZRAM_READ_AHEAD_KB=${$("cfg-zra").value}`,
-      `VM_PAGE_CLUSTER=${$("cfg-pc").value}`,
+      `MTHP_16K=always`,
+      `MTHP_32K=madvise`,
+      `MTHP_64K=always`,
+      `MTHP_2M=madvise`,
+      `ZRAM_READ_AHEAD_KB=0`,
+      `VM_PAGE_CLUSTER=0`,
       `MGLRU_ENABLE=${$("cfg-mglru").checked ? "1" : "0"}`,
       `MGLRU_MIN_TTL_MS=${$("cfg-ttl").value}`,
-      `VMA_RA_BOUNDARY=${$("cfg-vma").checked ? "1" : "0"}`,
+      `VMA_RA_BOUNDARY=1`,
       `VM_SWAPPINESS=${$("cfg-swap").value}`,
       `MEMCG_APP_SWAP=${$("cfg-mc-app").value}`,
       `MEMCG_FREEZE_SWAP=${$("cfg-mc-frz").value}`,
@@ -290,54 +313,50 @@
       `VM_VFS_CACHE_PRESSURE=${$("cfg-vfs").value}`,
       `VM_WATERMARK_SCALE=${$("cfg-wsf").value}`,
       `VM_WATERMARK_BOOST=0`,
-      `VM_DIRTY_WRITEBACK=${$("cfg-dwb").value}`,
+      `VM_DIRTY_WRITEBACK=1500`,
       `VM_STAT_INTERVAL=10`,
-      `SDA_SCHEDULER=${$("cfg-sda").value}`
+      `SDA_SCHEDULER=keep`
     ].join("\n");
 
     const cmd = `mkdir -p "${CFG_DIR}" && cat > "${CFG_FILE}" <<'EOF'\n${lines}\nEOF\n${resolveScript("apply_tuning.sh")} && ${resolveScript("status_json.sh")}`;
     const res = await exec(cmd);
     btn.disabled = false;
-    btn.textContent = "保存并立即生效";
+    btn.textContent = "保存并生效";
 
     if (res.errno === 0 && res.stdout.trim()) {
       try {
         const data = JSON.parse(res.stdout);
         setDirty(false, "✅ 已保存并实时生效（重启自动保留）");
         renderTelemetry(data, true);
-        toast("Nihilys 调优参数已保存并生效");
+        toast("Nihilys 动态融合参数已生效");
       } catch {
         setDirty(false, "✅ 已生效");
         refresh(true);
       }
     } else {
       setDirty(true, `写入失败: ${res.stderr || res.errno}`);
-      toast("应用失败，请检查日志");
+      toast("应用失败，请查看日志");
     }
   }
 
-  // 绑定交互事件
   document.querySelectorAll(".preset-btn").forEach((btn) => {
     btn.addEventListener("click", () => {
       const name = btn.dataset.preset;
       if (PRESETS[name]) {
         fillFormFromPreset(PRESETS[name], name);
-        setDirty(true, `已载入「${btn.querySelector("strong").textContent}」预设，点右侧按钮生效`);
+        setDirty(true, `已载入「${btn.querySelector("strong").textContent}」预设，点右侧保存生效`);
       }
     });
   });
 
   document.querySelectorAll("input, select").forEach((el) => {
-    el.addEventListener("input", () => {
-      syncRangeLabels();
+    const onChange = () => {
+      syncLabels();
       highlightPreset("custom");
       setDirty(true);
-    });
-    el.addEventListener("change", () => {
-      syncRangeLabels();
-      highlightPreset("custom");
-      setDirty(true);
-    });
+    };
+    el.addEventListener("input", onChange);
+    el.addEventListener("change", onChange);
   });
 
   $("btn-apply").addEventListener("click", saveAndApply);
@@ -349,7 +368,7 @@
   });
 
   $("btn-reset").addEventListener("click", () => {
-    fillFormFromPreset(PRESETS.balanced, "balanced");
+    fillFormFromPreset(PRESETS.retention, "retention");
     saveAndApply();
   });
 
@@ -364,8 +383,7 @@
     if (e.target === $("log-modal")) $("log-modal").classList.add("hidden");
   });
 
-  // 初始化
-  syncRangeLabels();
+  syncLabels();
   refresh(true);
-  timer = setInterval(() => { if (autoRefresh) refresh(false); }, 3000);
+  setInterval(() => { if (autoRefresh) refresh(false); }, 3000);
 })();

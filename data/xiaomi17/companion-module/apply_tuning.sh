@@ -8,12 +8,13 @@ LOGFILE="$CFGDIR/status.log"
 PROPFILE="$MODDIR/module.prop"
 mkdir -p "$CFGDIR"
 
-# 默认推荐参数（v2.4.0 激进保活：配合 UMMSv2 增强留存，打破 70% 内存上限）
-PRESET="aggressive"
-BATCH_ENABLED="Y"
+# 默认推荐参数（v2.8.0 极限保活：配合 R10.2 动态融合引擎 + UMMSv2 零误杀数学调优）
+PRESET="retention"
+BATCH_ENABLED="N"
 MEMCOMP_BATCH="Y"
 MEMCOMP_REPLACE_ZRAM="1"
 R10_CODEC_MODE="4"
+R10_ZSTD_MAX_CONC="4"
 MEMCOMP_UFS_SWAP="0"
 MEMCOMP_UFS_SWAP_GB="8"
 MTHP_16K="always"
@@ -31,7 +32,7 @@ MEMCG_FREEZE_SWAP="200"
 MEMCG_CRIT_SWAP="160"
 MEMCG_GAME_SWAP="120"
 VM_VFS_CACHE_PRESSURE="80"
-VM_WATERMARK_SCALE="37"
+VM_WATERMARK_SCALE="35"
 VM_WATERMARK_BOOST="0"
 VM_DIRTY_WRITEBACK="1500"
 VM_STAT_INTERVAL="10"
@@ -39,11 +40,12 @@ SDA_SCHEDULER="keep"
 
 write_default_config() {
   cat > "$CFGFILE" <<'EOF'
-PRESET=aggressive
-BATCH_ENABLED=Y
+PRESET=retention
+BATCH_ENABLED=N
 MEMCOMP_BATCH=Y
 MEMCOMP_REPLACE_ZRAM=1
 R10_CODEC_MODE=4
+R10_ZSTD_MAX_CONC=4
 MEMCOMP_UFS_SWAP=0
 MEMCOMP_UFS_SWAP_GB=8
 MTHP_16K=always
@@ -61,7 +63,7 @@ MEMCG_FREEZE_SWAP=200
 MEMCG_CRIT_SWAP=160
 MEMCG_GAME_SWAP=120
 VM_VFS_CACHE_PRESSURE=80
-VM_WATERMARK_SCALE=37
+VM_WATERMARK_SCALE=35
 VM_WATERMARK_BOOST=0
 VM_DIRTY_WRITEBACK=1500
 VM_STAT_INTERVAL=10
@@ -76,7 +78,7 @@ fi
 # 仅读取白名单 KEY=VALUE，防止配置文件注入
 while IFS='=' read -r k v; do
   case "$k" in
-    PRESET|BATCH_ENABLED|MEMCOMP_BATCH|MEMCOMP_REPLACE_ZRAM|R10_CODEC_MODE|MEMCOMP_UFS_SWAP|MEMCOMP_UFS_SWAP_GB|MTHP_16K|MTHP_32K|MTHP_64K|MTHP_2M|ZRAM_READ_AHEAD_KB|VM_PAGE_CLUSTER|MGLRU_ENABLE|MGLRU_MIN_TTL_MS|VMA_RA_BOUNDARY|VM_SWAPPINESS|MEMCG_APP_SWAP|MEMCG_FREEZE_SWAP|MEMCG_CRIT_SWAP|MEMCG_GAME_SWAP|VM_VFS_CACHE_PRESSURE|VM_WATERMARK_SCALE|VM_WATERMARK_BOOST|VM_DIRTY_WRITEBACK|VM_STAT_INTERVAL|SDA_SCHEDULER)
+    PRESET|BATCH_ENABLED|MEMCOMP_BATCH|MEMCOMP_REPLACE_ZRAM|R10_CODEC_MODE|R10_ZSTD_MAX_CONC|MEMCOMP_UFS_SWAP|MEMCOMP_UFS_SWAP_GB|MTHP_16K|MTHP_32K|MTHP_64K|MTHP_2M|ZRAM_READ_AHEAD_KB|VM_PAGE_CLUSTER|MGLRU_ENABLE|MGLRU_MIN_TTL_MS|VMA_RA_BOUNDARY|VM_SWAPPINESS|MEMCG_APP_SWAP|MEMCG_FREEZE_SWAP|MEMCG_CRIT_SWAP|MEMCG_GAME_SWAP|VM_VFS_CACHE_PRESSURE|VM_WATERMARK_SCALE|VM_WATERMARK_BOOST|VM_DIRTY_WRITEBACK|VM_STAT_INTERVAL|SDA_SCHEDULER)
       v=$(printf '%s' "$v" | tr -cd 'A-Za-z0-9_-')
       [ -n "$v" ] && eval "$k=\$v"
       ;;
@@ -105,6 +107,7 @@ case "$BATCH_ENABLED" in Y|N) ;; *) BATCH_ENABLED="Y" ;; esac
 case "$MEMCOMP_BATCH" in Y|N) ;; *) MEMCOMP_BATCH="Y" ;; esac
 case "$MEMCOMP_REPLACE_ZRAM" in 0|1) ;; *) MEMCOMP_REPLACE_ZRAM="1" ;; esac
 R10_CODEC_MODE=$(clamp "$R10_CODEC_MODE" 0 4 4)
+R10_ZSTD_MAX_CONC=$(clamp "$R10_ZSTD_MAX_CONC" 0 16 4)
 case "$MEMCOMP_UFS_SWAP" in 0|1) ;; *) MEMCOMP_UFS_SWAP="0" ;; esac
 MEMCOMP_UFS_SWAP_GB=$(clamp "$MEMCOMP_UFS_SWAP_GB" 1 64 8)
 MTHP_16K=$(check_thp "$MTHP_16K" "always")
@@ -156,6 +159,9 @@ if [ "$MC_PRESENT" = "1" ]; then
   write_node "$MEMCOMP_BATCH" /sys/module/lz4p_nova/parameters/memcomp_batch_enabled
   if [ -e /sys/module/lz4p_nova/parameters/codec_mode ]; then
     write_node "$R10_CODEC_MODE" /sys/module/lz4p_nova/parameters/codec_mode
+  fi
+  if [ -e /sys/module/lz4p_nova/parameters/zstd_max_conc ]; then
+    write_node "$R10_ZSTD_MAX_CONC" /sys/module/lz4p_nova/parameters/zstd_max_conc
   fi
   if [ "$MEMCOMP_REPLACE_ZRAM" = "1" ]; then
     # 彻底下线原厂 zram0，避免双重压缩与带真实 swap 下的 4.8x 尾延迟退化
@@ -335,21 +341,26 @@ if [ "$MC_PRESENT" = "1" ]; then
     printf "MC_ORIG_MB=%.0f MC_COMP_MB=%.0f MC_POOL_MB=%.0f MC_RATIO=%.2f\n",
            orig/1048576, comp/1048576, pool/1048576, (comp>0 ? orig/comp : 0);
   }' /sys/kernel/mm/memcomp/stat 2>/dev/null)"
-  R10_TAG=""
+  R10_TAG="动态融合"
+  CONC_TAG=""
   if [ -r /sys/module/lz4p_nova/parameters/codec_mode ]; then
     R10_M=$(cat /sys/module/lz4p_nova/parameters/codec_mode 2>/dev/null | tr -d '\r\n')
     case "$R10_M" in
-      0) R10_TAG="R10=极速LZ4P|" ;;
-      1) R10_TAG="R10=纯NEON|" ;;
-      2) R10_TAG="R10=双模平衡|" ;;
-      3) R10_TAG="R10=极限压榨|" ;;
-      *) R10_TAG="R10=全自动|" ;;
+      0) R10_TAG="极速LZ4P" ;;
+      1) R10_TAG="纯NEON增强" ;;
+      2) R10_TAG="双模平衡" ;;
+      3) R10_TAG="极限压榨" ;;
+      *) R10_TAG="全自动无级变速" ;;
     esac
   fi
-  UFS_TAG="UFS回写=关"
-  grep -q '/data/unencrypted/.nihilys_memcomp.swap' /proc/swaps 2>/dev/null && UFS_TAG="UFS回写=${MEMCOMP_UFS_SWAP_GB}G"
-  log "生效[MEMCOMP]: alg=$MC_ALG ${R10_TAG}mc_batch=$MC_B zram0=$Z_ACT $UFS_TAG thp64=$THP64 $LRU_TAG swap=${SWAP_G}/${SWAP_F} wsf=${VM_WATERMARK_SCALE} memcomp=${MC_ORIG_MB}MB->${MC_COMP_MB}MB(pool=${MC_POOL_MB}MB,${MC_RATIO}x)"
-  DESC="[✅ MEMCOMP(${R10_TAG}${MC_ALG}|${UFS_TAG}|UMMSv2零误杀) | ${LRU_TAG} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.5.3"
+  if [ -r /sys/module/lz4p_nova/parameters/zstd_max_conc ]; then
+    R10_C=$(cat /sys/module/lz4p_nova/parameters/zstd_max_conc 2>/dev/null | tr -d '\r\n')
+    [ "$R10_C" = "0" ] && CONC_TAG="|并发不限" || CONC_TAG="|护栏${R10_C}路"
+  fi
+  UFS_TAG=""
+  grep -q '/data/unencrypted/.nihilys_memcomp.swap' /proc/swaps 2>/dev/null && UFS_TAG="|UFS回写${MEMCOMP_UFS_SWAP_GB}G"
+  log "生效[MEMCOMP]: engine=${R10_TAG}${CONC_TAG} mc_batch=$MC_B zram0=$Z_ACT ${UFS_TAG} thp64=$THP64 $LRU_TAG swap=${SWAP_G}/${SWAP_F} wsf=${VM_WATERMARK_SCALE} memcomp=${MC_ORIG_MB}MB->${MC_COMP_MB}MB(pool=${MC_POOL_MB}MB,${MC_RATIO}x)"
+  DESC="[✅ 动态融合(${R10_TAG}${CONC_TAG}${UFS_TAG}) | ${LRU_TAG} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.8.0"
 else
   ALG=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' /sys/block/zram0/comp_algorithm 2>/dev/null)
   [ -z "$ALG" ] && ALG="unknown"

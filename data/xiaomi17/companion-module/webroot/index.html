@@ -3,116 +3,153 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-  <title>Nihilys 满血 LZ4P 控制台</title>
+  <title>Nihilys 动态融合压缩控制台</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
   <div class="app">
     <header class="topbar">
       <div class="brand">
-        <div class="brand-badge" id="brand-badge">R9·MC</div>
-        <div>
-          <h1>Nihilys LZ4P / MEMCOMP 控制台</h1>
-          <p id="kernel-ver" class="sub">正在读取内核状态…</p>
+        <div class="brand-badge" id="brand-badge">R10.2</div>
+        <div class="brand-info">
+          <h1 id="brand-title">Nihilys 动态融合引擎</h1>
+          <p id="kernel-ver" class="sub">正在连接内核探针…</p>
         </div>
       </div>
       <div class="top-actions">
-        <button id="btn-auto" class="icon-btn active" title="自动刷新">3s</button>
+        <button id="btn-auto" class="icon-btn active" title="每 3 秒自动刷新">3s</button>
         <button id="btn-refresh" class="icon-btn" title="立即刷新">↻</button>
       </div>
     </header>
 
-    <!-- 实时监测总览 -->
+    <!-- 首页动态融合引擎总览 -->
     <section class="card hero">
-      <div class="hero-top">
-        <div>
-          <div class="label"><span id="hero-backend-label">ZRAM 实时利用率</span> (<span id="zram-alg">--</span>)</div>
-          <div class="big-num"><span id="zram-orig">0</span> <small id="hero-unit">MB / <span id="zram-disk">16</span> GiB</small></div>
+      <div class="hero-header">
+        <div class="engine-tag">
+          <span class="pulse-dot"></span>
+          <span id="hero-engine-name">动态融合引擎 · 全自动无级变速</span>
         </div>
-        <div class="ratio-pill">
+        <span class="tier-pill" id="hero-tier-pill">检测中</span>
+      </div>
+
+      <div class="hero-main">
+        <div class="hero-nums">
+          <div class="big-num">
+            <span id="zram-orig">0.0</span>
+            <small id="hero-unit">MB 逻辑内存</small>
+          </div>
+          <div class="hero-sub" id="hero-sub">物理池 0.0 MB · 池实效 0.00x · 可用 0.00 GB</div>
+        </div>
+        <div class="ratio-card">
           <div class="ratio-val" id="zram-ratio">0.00x</div>
-          <div class="ratio-lbl">真实压缩比</div>
+          <div class="ratio-lbl">净压缩比</div>
         </div>
       </div>
-      <div class="progress-track">
-        <div id="zram-bar" class="progress-fill" style="width: 0%"></div>
-      </div>
-      <div class="hero-meta">
-        <span>物理池: <strong id="zram-pool">0 MB</strong></span>
-        <span><span id="hero-mid-lbl">利用率</span>: <strong id="zram-util">0%</strong></span>
-        <span>可用内存: <strong id="mem-avail">0 MB</strong></span>
+
+      <!-- 动态算法实时占比分布条 -->
+      <div class="mix-wrap" id="mix-wrap">
+        <div class="mix-head">
+          <span class="mix-title">实时算法调度分布</span>
+          <span class="mix-legend">
+            <i class="dot dot-lz"></i>LZ4P <strong id="pct-lz">0%</strong>
+            <i class="dot dot-zs"></i>ZSTD-L1 <strong id="pct-zs">0%</strong>
+            <i class="dot dot-xf"></i>结构预变换 <strong id="pct-xf">0%</strong>
+          </span>
+        </div>
+        <div class="mix-bar">
+          <div class="mix-seg seg-lz" id="seg-lz" style="width: 100%"></div>
+          <div class="mix-seg seg-zs" id="seg-zs" style="width: 0%"></div>
+        </div>
       </div>
 
       <div class="stat-grid">
         <div class="stat-box">
-          <div class="stat-k" id="batch-title">NEON 批量换出</div>
-          <div class="stat-v accent" id="batch-pages">0 页</div>
-          <div class="stat-s" id="batch-detail">16K:0 · 32K:0 · 64K:0</div>
+          <div class="stat-k">编解码延迟 (编 / 解)</div>
+          <div class="stat-v accent" id="stat-speed">-- / -- µs</div>
+          <div class="stat-s" id="stat-speed-sub">ZSTD -- / -- µs</div>
         </div>
         <div class="stat-box">
-          <div class="stat-k">MGLRU / VMA 预读</div>
-          <div class="stat-v" id="mglru-state">--</div>
-          <div class="stat-s" id="vma-state">VMA 边界: --</div>
+          <div class="stat-k">并发护栏 &amp; 大页救回</div>
+          <div class="stat-v" id="stat-guard">4 路护栏</div>
+          <div class="stat-s" id="stat-guard-sub">救回 0 页 · 限流 0 次</div>
         </div>
         <div class="stat-box">
-          <div class="stat-k">memcg 应用组同步</div>
-          <div class="stat-v" id="memcg-sync">0/0</div>
-          <div class="stat-s" id="memcg-detail">app:-- · 冻结:--</div>
+          <div class="stat-k">内存健康与 OOM</div>
+          <div class="stat-v" id="mem-avail">0.00 GB</div>
+          <div class="stat-s" id="mem-detail">活跃匿名 0.0 GB · OOM 0</div>
         </div>
         <div class="stat-box">
-          <div class="stat-k">匿名页 / 文件缓存</div>
-          <div class="stat-v" id="mem-anon">0 GB</div>
-          <div class="stat-s" id="mem-cached">Cached: 0 GB · OOM: 0</div>
+          <div class="stat-k">回收机制与批处理</div>
+          <div class="stat-v" id="mglru-state">MGLRU --</div>
+          <div class="stat-s" id="batch-detail">批处理 0 页 · 应用组 0/0</div>
         </div>
       </div>
 
       <div class="chip-row" id="feature-chips">
-        <span class="chip" id="chip-batch">LZ4P Batch</span>
-        <span class="chip" id="chip-sfi">SFI4</span>
-        <span class="chip" id="chip-net">BBR/FQ-CoDel</span>
+        <span class="chip ok" id="chip-engine">MEMCOMP 无锁并行</span>
+        <span class="chip" id="chip-guard">并发护栏</span>
         <span class="chip" id="chip-bbg">BBG</span>
-        <span class="chip" id="chip-nm">NoMount</span>
         <span class="chip" id="chip-kpm">KPM</span>
       </div>
     </section>
 
-    <!-- 一键预设方案 -->
+    <!-- 1. 一键场景预设 -->
     <section class="card">
       <div class="sec-head">
-        <h2>一键调优预设</h2>
-        <span class="hint">点击即填入参数，点底部按钮生效</span>
+        <h2>场景预设</h2>
+        <span class="hint">一键切换，点击底部保存生效</span>
       </div>
       <div class="preset-grid">
-        <button class="preset-btn" data-preset="balanced">
-          <strong>均衡满血</strong>
-          <span>推荐日用 · 160/180</span>
-        </button>
         <button class="preset-btn" data-preset="retention">
-          <strong>极限多开</strong>
-          <span>重度留存 · 180/200</span>
+          <span class="preset-icon">⚡</span>
+          <strong>极限保活</strong>
+          <span>58/60 推荐 · 4路护栏</span>
+        </button>
+        <button class="preset-btn" data-preset="balanced">
+          <span class="preset-icon">🌿</span>
+          <strong>日常省电</strong>
+          <span>凉爽续航 · 3路护栏</span>
         </button>
         <button class="preset-btn" data-preset="gaming">
+          <span class="preset-icon">🎮</span>
           <strong>游戏稳帧</strong>
-          <span>低抖动 · 游戏组60</span>
-        </button>
-        <button class="preset-btn" data-preset="stock">
-          <strong>原厂默认</strong>
-          <span>对照还原 · 100/60</span>
+          <span>游戏低抖 · 保护帧率</span>
         </button>
       </div>
     </section>
 
-    <!-- 1. 满血 LZ4P 与 mTHP 批量引擎 -->
+    <!-- 2. 动态融合引擎核心控制 -->
     <section class="card">
       <div class="sec-head">
-        <h2>1. 满血 LZ4P 与 mTHP 批量引擎</h2>
-        <span class="hint">匹配 nova_lz4p_begin 2~16 页快路径</span>
+        <h2>动态融合引擎</h2>
+        <span class="hint">免重启实时切换，旧页 100% 兼容解压</span>
+      </div>
+
+      <div class="field" id="row-r10-mode">
+        <label class="field-label" for="cfg-r10-mode">压缩调度策略</label>
+        <select id="cfg-r10-mode" class="select-input">
+          <option value="4" selected>全自动无级变速（推荐 · 前台极速 / 后台自动换挡）</option>
+          <option value="2">双模平衡（常规页 LZ4P · 顽固大页 ZSTD-L1）</option>
+          <option value="3">极限压榨（后台全量单遍 ZSTD-L1 · 追求最高比）</option>
+          <option value="1">纯极速省电（NEON 结构重排 + LZ4P · 零 ZSTD）</option>
+          <option value="0">经典极速 LZ4P-R10（纯单算法基准对照）</option>
+        </select>
+        <div class="field-tip" id="mode-tip">前台高优/渲染线程永远锁死微秒级 LZ4P，后台随可用内存平滑切入无锁 ZSTD-L1</div>
+      </div>
+
+      <div class="range-row" id="row-zstd-conc">
+        <div class="range-head">
+          <span>后台 ZSTD 并发护栏</span>
+          <strong id="val-conc">4 路</strong>
+        </div>
+        <input type="range" id="cfg-conc" min="0" max="8" step="1" value="4" />
+        <div class="range-tip">限制同时运行 ZSTD 的核心数（推荐 3~4 路），为前台留足核心防发热掉帧；0 为不限</div>
       </div>
 
       <div class="row" id="row-mc-batch">
-        <div>
-          <div class="row-t">MEMCOMP R8 Folio 批量编码（epoch_base）</div>
-          <div class="row-d">/sys/module/lz4p_nova/parameters/memcomp_batch_enabled（mTHP 4~16 页直通）</div>
+        <div class="row-info">
+          <div class="row-t">轻载 Folio 批量编码</div>
+          <div class="row-d">轻载时合并 4~16 页极速批量处理，中高压自动切换 32 路无锁并行</div>
         </div>
         <label class="switch">
           <input type="checkbox" id="cfg-mc-batch" checked />
@@ -120,35 +157,10 @@
         </label>
       </div>
 
-      <div class="select-grid" id="row-r10-mode" style="display:none;">
-        <div class="sel-item" style="grid-column: 1 / -1;">
-          <label for="cfg-r10-mode">R10 动态融合压缩引擎（免重启实时生效）</label>
-          <select id="cfg-r10-mode">
-            <option value="4" selected>全自动无级变速 (推荐 · 自动按内存压力换挡)</option>
-            <option value="2">固定 · 双模平衡 (易压页 LZ4P / 顽固页 ZSTD-L1)</option>
-            <option value="3">固定 · 极限压榨 (后台全量预变换 + ZSTD-L1)</option>
-            <option value="1">固定 · 纯 NEON 增强 (0 ZSTD · 解压 &lt;2µs)</option>
-            <option value="0">固定 · 极速 LZ4P-R10 (11-bit 16KiB 哈希 + 32B 边距)</option>
-          </select>
-          <div class="row-d" id="r10-live-desc" style="margin-top:6px;">等待读取 R10 真机实时探针…</div>
-        </div>
-      </div>
-
-      <div class="row" id="row-mc-replace">
-        <div>
-          <div class="row-t">彻底取代 zram0（纯内存 MEMCOMP 模式）</div>
-          <div class="row-d">自动 swapoff/reset zram0 避免双重压缩，并同步 lmkd 无 Swap 保护</div>
-        </div>
-        <label class="switch">
-          <input type="checkbox" id="cfg-mc-replace" checked />
-          <span class="slider"></span>
-        </label>
-      </div>
-
       <div class="row" id="row-mc-ufs">
-        <div>
-          <div class="row-t">MEMCOMP UFS 二级回写后端（实验开关）</div>
-          <div class="row-d" id="ufs-swap-desc">默认关闭（纯内存零闪存损耗）；开启后将极冷压缩块打包落盘到 UFS 提升极限保活</div>
+        <div class="row-info">
+          <div class="row-t">UFS 冷页二级回写</div>
+          <div class="row-d" id="ufs-swap-desc">默认关闭（纯内存零闪存损耗）；开启后可将极冷压缩块打包落盘扩展容量</div>
         </div>
         <label class="switch">
           <input type="checkbox" id="cfg-mc-ufs" />
@@ -156,235 +168,125 @@
         </label>
       </div>
 
-      <div class="select-grid" id="row-mc-ufs-size">
-        <div class="sel-item">
-          <label for="cfg-mc-ufs-gb">UFS 二级回写容量（自定义 1~64 GiB）</label>
-          <input type="number" id="cfg-mc-ufs-gb" min="1" max="64" step="1" value="8" inputmode="numeric" style="width:100%;padding:8px 10px;border-radius:10px;border:1px solid var(--border,#2d3748);background:var(--bg-soft,#161b26);color:var(--text,#f1f5f9);font-size:14px;box-sizing:border-box;" />
-        </div>
-      </div>
-
-      <div class="row">
-        <div>
-          <div class="row-t">Nova NEON 批量快路径</div>
-          <div class="row-d">/sys/module/lz4p_nova/parameters/batch_enabled</div>
-        </div>
-        <label class="switch">
-          <input type="checkbox" id="cfg-batch" checked />
-          <span class="slider"></span>
-        </label>
-      </div>
-
-      <div class="select-grid">
-        <div class="sel-item">
-          <label for="cfg-mthp16">mTHP 16 KiB (4页)</label>
-          <select id="cfg-mthp16">
-            <option value="always">always (推荐)</option>
-            <option value="madvise">madvise</option>
-            <option value="inherit">inherit</option>
-            <option value="never">never</option>
-          </select>
-        </div>
-        <div class="sel-item">
-          <label for="cfg-mthp32">mTHP 32 KiB (8页)</label>
-          <select id="cfg-mthp32">
-            <option value="madvise">madvise (推荐·降碎片)</option>
-            <option value="always">always</option>
-            <option value="inherit">inherit</option>
-            <option value="never">never</option>
-          </select>
-        </div>
-        <div class="sel-item">
-          <label for="cfg-mthp64">mTHP 64 KiB (16页)</label>
-          <select id="cfg-mthp64">
-            <option value="always">always (推荐)</option>
-            <option value="madvise">madvise</option>
-            <option value="inherit">inherit</option>
-            <option value="never">never</option>
-          </select>
-        </div>
-        <div class="sel-item">
-          <label for="cfg-mthp2m">THP 2048 KiB (2M)</label>
-          <select id="cfg-mthp2m">
-            <option value="madvise">madvise (推荐)</option>
-            <option value="inherit">inherit (原厂)</option>
-            <option value="always">always</option>
-            <option value="never">never</option>
-          </select>
-        </div>
-      </div>
-
-      <div class="select-grid">
-        <div class="sel-item">
-          <label for="cfg-zra">ZRAM 块预读 (KB)</label>
-          <select id="cfg-zra">
-            <option value="0">0 KB (推荐)</option>
-            <option value="16">16 KB</option>
-            <option value="32">32 KB</option>
-            <option value="64">64 KB</option>
-            <option value="128">128 KB (原厂)</option>
-          </select>
-        </div>
-        <div class="sel-item">
-          <label for="cfg-pc">vm.page-cluster</label>
-          <select id="cfg-pc">
-            <option value="0">0 (单页·推荐)</option>
-            <option value="1">1 (2页)</option>
-            <option value="2">2 (4页)</option>
-            <option value="3">3 (8页)</option>
-          </select>
+      <div class="ufs-expand hidden" id="row-mc-ufs-size">
+        <label class="field-label" for="cfg-mc-ufs-gb">二级回写空间大小（1 ~ 64 GiB）</label>
+        <div class="num-wrap">
+          <input type="number" id="cfg-mc-ufs-gb" min="1" max="64" step="1" value="8" inputmode="numeric" />
+          <span class="num-unit">GiB</span>
         </div>
       </div>
     </section>
 
-    <!-- 2. MGLRU 安全联动与内核内存增强 -->
+    <!-- 3. 内存回收与留存 -->
     <section class="card">
       <div class="sec-head">
-        <h2>2. MGLRU 安全联动与内存增强</h2>
-        <span class="hint">自动联动 /sys/kernel/smart_cache/enable 防冲突</span>
+        <h2>内存回收与留存</h2>
+        <span class="hint">已自动联动 UMMSv2 零误杀调优</span>
+      </div>
+
+      <div class="range-row">
+        <div class="range-head">
+          <span>匿名页压缩倾向 (swappiness)</span>
+          <strong id="val-swap">200</strong>
+        </div>
+        <input type="range" id="cfg-swap" min="60" max="200" step="10" value="200" />
+        <div class="range-tip">数值越高越积极压缩冷后台应用；极限保活推荐 200，日常省电推荐 140~160</div>
+      </div>
+
+      <div class="range-row">
+        <div class="range-head">
+          <span>异步回收缓冲水位 (watermark_scale)</span>
+          <strong id="val-wsf">35</strong>
+        </div>
+        <input type="range" id="cfg-wsf" min="25" max="80" step="5" value="35" />
+        <div class="range-tip">推荐 35~45；过低（&lt;30）在极限多开瞬间容易触发内核 OOM</div>
       </div>
 
       <div class="row">
-        <div>
-          <div class="row-t">启用 MGLRU 多代 LRU（推荐）</div>
-          <div class="row-d">开启时自动关闭并锁定 smart_cache=0 防 zram.ko 拦截；关闭时自动恢复原厂 smart_cache=1</div>
+        <div class="row-info">
+          <div class="row-t">MGLRU 多代智能回收</div>
+          <div class="row-d">开启时自动关闭并锁定原厂 smart_cache 防冲突，提升后台命中率</div>
         </div>
         <label class="switch">
           <input type="checkbox" id="cfg-mglru" checked />
           <span class="slider"></span>
         </label>
       </div>
+    </section>
 
-      <div class="range-row">
-        <div class="range-head">
-          <span>MGLRU 热工作集保护 (min_ttl_ms)</span>
-          <strong id="val-ttl">500 ms</strong>
-        </div>
-        <input type="range" id="cfg-ttl" min="0" max="2000" step="100" value="500" />
-        <div class="range-tip">联动 smart_cache=0 后实测 500 ms 稳定且 0 OOM；0 为完全不限制</div>
-      </div>
-
-      <div class="row">
+    <!-- 4. 折叠高级微调与工具 -->
+    <details class="card adv-card">
+      <summary class="adv-summary">
         <div>
-          <div class="row-t">VMA 边界预读保护 (mm-bound)</div>
-          <div class="row-d">/sys/kernel/mm/vma_readahead_boundary/enabled（推荐开启）</div>
+          <span class="adv-title">高级微调与诊断日志</span>
+          <span class="adv-sub">分组权重、热集保护与状态日志（常规无需改动）</span>
         </div>
-        <label class="switch">
-          <input type="checkbox" id="cfg-vma" checked />
-          <span class="slider"></span>
-        </label>
-      </div>
-    </section>
+        <span class="adv-arrow">▾</span>
+      </summary>
 
-    <!-- 3. ZRAM 利用率与 memcg 分层留存 -->
-    <section class="card">
-      <div class="sec-head">
-        <h2>3. ZRAM 利用率与 memcg 分层留存</h2>
-        <span class="hint">cgroup v1 分组优先于全局 swappiness</span>
-      </div>
-
-      <div class="range-row">
-        <div class="range-head">
-          <span>全局 vm.swappiness</span>
-          <strong id="val-swap">160</strong>
+      <div class="adv-body">
+        <div class="range-row">
+          <div class="range-head">
+            <span>应用分组权重 (mimd / apps)</span>
+            <strong id="val-mc-app">200</strong>
+          </div>
+          <input type="range" id="cfg-mc-app" min="60" max="200" step="10" value="200" />
         </div>
-        <input type="range" id="cfg-swap" min="60" max="200" step="5" value="160" />
-        <div class="range-tip">160 表示 4:1 优先压缩冷匿名页进 ZRAM，保住热文件缓存</div>
-      </div>
 
-      <div class="range-row">
-        <div class="range-head">
-          <span>应用分组 (mimd + uid_* + apps)</span>
-          <strong id="val-mc-app">160</strong>
+        <div class="range-row">
+          <div class="range-head">
+            <span>冻结后台组权重 (freeze-app)</span>
+            <strong id="val-mc-frz">200</strong>
+          </div>
+          <input type="range" id="cfg-mc-frz" min="60" max="200" step="10" value="200" />
         </div>
-        <input type="range" id="cfg-mc-app" min="60" max="200" step="5" value="160" />
-        <div class="range-tip">自动同步当前全部 uid_* 应用组，后续新开 App 自动继承</div>
-      </div>
 
-      <div class="range-row">
-        <div class="range-head">
-          <span>冻结后台组 (freeze-app)</span>
-          <strong id="val-mc-frz">180</strong>
+        <div class="range-row">
+          <div class="range-head">
+            <span>系统桌面组权重 (critical / system)</span>
+            <strong id="val-mc-crit">160</strong>
+          </div>
+          <input type="range" id="cfg-mc-crit" min="60" max="180" step="10" value="160" />
         </div>
-        <input type="range" id="cfg-mc-frz" min="60" max="200" step="5" value="180" />
-        <div class="range-tip">原厂仅 60；冻结态压入 ZRAM 对前台零延迟代价</div>
-      </div>
 
-      <div class="range-row">
-        <div class="range-head">
-          <span>核心系统/桌面组 (critical* / system)</span>
-          <strong id="val-mc-crit">130</strong>
+        <div class="range-row">
+          <div class="range-head">
+            <span>游戏与相机组权重 (game / camera)</span>
+            <strong id="val-mc-game">120</strong>
+          </div>
+          <input type="range" id="cfg-mc-game" min="20" max="140" step="10" value="120" />
         </div>
-        <input type="range" id="cfg-mc-crit" min="60" max="180" step="5" value="130" />
-        <div class="range-tip">低于普通应用组，保护桌面与系统 UI 流畅度</div>
-      </div>
 
-      <div class="range-row">
-        <div class="range-head">
-          <span>游戏与相机组 (game / camera)</span>
-          <strong id="val-mc-game">100</strong>
+        <div class="range-row">
+          <div class="range-head">
+            <span>MGLRU 热集保护 (min_ttl_ms)</span>
+            <strong id="val-ttl">100 ms</strong>
+          </div>
+          <input type="range" id="cfg-ttl" min="0" max="1000" step="100" value="100" />
         </div>
-        <input type="range" id="cfg-mc-game" min="20" max="140" step="5" value="100" />
-        <div class="range-tip">保持温和或更低，防止游戏/连拍换页抖动</div>
-      </div>
 
-      <div class="range-row">
-        <div class="range-head">
-          <span>文件缓存压力 (vfs_cache_pressure)</span>
-          <strong id="val-vfs">60</strong>
+        <div class="range-row">
+          <div class="range-head">
+            <span>文件缓存压力 (vfs_cache_pressure)</span>
+            <strong id="val-vfs">80</strong>
+          </div>
+          <input type="range" id="cfg-vfs" min="40" max="120" step="10" value="80" />
         </div>
-        <input type="range" id="cfg-vfs" min="20" max="150" step="5" value="60" />
-        <div class="range-tip">越小越保留 dentry/inode 目录项缓存，切回与热启更快</div>
-      </div>
 
-      <div class="range-row">
-        <div class="range-head">
-          <span>kswapd 异步水位 (watermark_scale_factor)</span>
-          <strong id="val-wsf">50</strong>
-        </div>
-        <input type="range" id="cfg-wsf" min="15" max="150" step="5" value="50" />
-        <div class="range-tip">16 GB 上 50 约对应 77 MB 异步缓冲，减少直接回收与 LMKD 尖峰</div>
-      </div>
-    </section>
-
-    <!-- 4. 进阶存储与省电参数 -->
-    <section class="card">
-      <div class="sec-head">
-        <h2>4. 进阶存储与省电参数</h2>
-        <span class="hint">默认保留原厂 UFS 调度与 R7 省电配置</span>
-      </div>
-
-      <div class="select-grid">
-        <div class="sel-item">
-          <label for="cfg-sda">sda 主闪存 I/O 调度器</label>
-          <select id="cfg-sda">
-            <option value="keep">保持原厂不改 (推荐 · cpq)</option>
-            <option value="cpq">强制 cpq (高通/小米)</option>
-            <option value="adios">切换 adios (R7 内置)</option>
-          </select>
-        </div>
-        <div class="sel-item">
-          <label for="cfg-dwb">脏页回写周期 (厘秒)</label>
-          <select id="cfg-dwb">
-            <option value="500">500 (5秒 · 原厂)</option>
-            <option value="1500">1500 (15秒 · R7推荐)</option>
-            <option value="3000">3000 (30秒 · 极限省电)</option>
-          </select>
+        <div class="util-row">
+          <button id="btn-log" class="ghost-btn" type="button">查看运行日志</button>
+          <button id="btn-reset" class="ghost-btn" type="button">恢复 58/60 推荐默认</button>
         </div>
       </div>
-
-      <div class="util-row">
-        <button id="btn-log" class="ghost-btn">查看运行日志</button>
-        <button id="btn-reset" class="ghost-btn">恢复推荐默认</button>
-      </div>
-    </section>
+    </details>
 
     <div class="spacer"></div>
   </div>
 
   <!-- 底部悬浮保存栏 -->
   <div class="dock">
-    <div id="dock-status" class="dock-text">所有参数已同步</div>
-    <button id="btn-apply" class="primary-btn">保存并立即生效</button>
+    <div id="dock-status" class="dock-text">所有参数已与内核同步</div>
+    <button id="btn-apply" class="primary-btn" type="button">保存并生效</button>
   </div>
 
   <!-- 日志弹窗 -->
@@ -392,7 +294,7 @@
     <div class="modal-card">
       <div class="modal-head">
         <h3>运行日志 (/data/adb/nihilys_retention/status.log)</h3>
-        <button id="btn-close-log" class="icon-btn">✕</button>
+        <button id="btn-close-log" class="icon-btn" type="button">✕</button>
       </div>
       <pre id="log-content">加载中…</pre>
     </div>
