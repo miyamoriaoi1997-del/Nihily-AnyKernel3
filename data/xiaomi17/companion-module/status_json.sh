@@ -35,27 +35,12 @@ MC_BATCH="N"
 MC_ORIG_MB=0; MC_COMP_MB=0; MC_POOL_MB=0; MC_RATIO=0; MC_POOL_EFF=0
 MC_ELIG=0; MC_STARTED=0; MC_ENC=0; MC_COPIED=0; MC_COMMIT=0; MC_FB=0; MC_WALL_NS=0
 MC_UFS_ACTIVE=false; MC_UFS_TOT_MB=0; MC_UFS_USED_MB=0; MC_WB_PAYLOADS=0
-R10_PRESENT=false; R10_MODE=4; R10_TIER=0; R10_AVAIL_PCT=50
+R10_PRESENT=false; R12_POLISH=false; R10_MODE=4; R10_TIER=0; R10_AVAIL_PCT=50
 R10_LZ_RAW=0; R10_LZ_XF=0; R10_Z_RAW=0; R10_Z_XF=0; R10_RESCUED=0; R10_D_RESCUED=0; R10_SKIP=0
 R10_ENC_LZ_NS=0; R10_ENC_Z_NS=0; R10_DEC_LZ_NS=0; R10_DEC_Z_NS=0
-C1_PRESENT=false; C1_DF=1; C1_CR=1; C1_AVAIL=22; C1_FAST=0
-C1_RC_SCAN=0; C1_RC_4K=0; C1_RC_HOT=0; C1_RC_SAVED_MB=0
-if [ -r /sys/kernel/mm/memcomp/c1_stats ]; then
-  C1_PRESENT=true
-  eval "$(awk '
-    $1=="direct_fast_enable"    { df=$2+0 }
-    $1=="cold_recomp_enable"    { cr=$2+0 }
-    $1=="recomp_avail_pct"      { av=$2+0 }
-    $1=="fast_pages"            { fp=$2+0 }
-    $1=="recomp_scanned_slots"  { sc=$2+0 }
-    $1=="recomp_upgraded_4k"    { r4=$2+0 }
-    $1=="recomp_skipped_hot"    { rh=$2+0 }
-    $1=="recomp_saved_bytes"    { rs=$2+0 }
-    END { printf "C1_DF=%d C1_CR=%d C1_AVAIL=%d C1_FAST=%.0f C1_RC_SCAN=%.0f C1_RC_4K=%.0f C1_RC_HOT=%.0f C1_RC_SAVED_MB=%.1f\n", df, cr, av, fp, sc, r4, rh, rs/1048576 }
-  ' /sys/kernel/mm/memcomp/c1_stats 2>/dev/null)"
-fi
 if [ -r /sys/module/lz4p_nova/parameters/r10_stats ]; then
   R10_PRESENT=true
+  grep -q '^r12_polish 1$' /sys/module/lz4p_nova/parameters/r10_stats 2>/dev/null && R12_POLISH=true
   eval "$(awk '
     $1=="mode"                 { m=$2+0 }
     $1=="auto_tier"            { t=$2+0 }
@@ -233,21 +218,13 @@ cat <<EOF
     "r10_z_raw": $R10_Z_RAW,
     "r10_z_xf": $R10_Z_XF,
     "r10_rescued": $R10_RESCUED,
+    "r12_polish": $R12_POLISH,
     "r10_d_rescued": $R10_D_RESCUED,
     "r10_skip": $R10_SKIP,
     "r10_enc_lz_ns": $R10_ENC_LZ_NS,
     "r10_enc_z_ns": $R10_ENC_Z_NS,
     "r10_dec_lz_ns": $R10_DEC_LZ_NS,
-    "r10_dec_z_ns": $R10_DEC_Z_NS,
-    "c1_present": $C1_PRESENT,
-    "c1_direct_fast": $C1_DF,
-    "c1_cold_recomp": $C1_CR,
-    "c1_avail_pct": $C1_AVAIL,
-    "c1_fast_pages": $C1_FAST,
-    "c1_rc_scan": $C1_RC_SCAN,
-    "c1_rc_4k": $C1_RC_4K,
-    "c1_rc_hot": $C1_RC_HOT,
-    "c1_rc_saved_mb": $C1_RC_SAVED_MB
+    "r10_dec_z_ns": $R10_DEC_Z_NS
   },
   "zram": {
     "alg": "$(json_esc "$ALG")",

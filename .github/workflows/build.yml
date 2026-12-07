@@ -1049,7 +1049,7 @@ jobs:
             AK3_NAME="${AK3_NAME}-UFS-UNMAP-experimental"
           fi
           if [[ "$NIHILYS_MEMCOMP" = true ]]; then
-            AK3_NAME="${AK3_NAME}-MEMCOMP-R10.1-DYNAMIC"
+            AK3_NAME="${AK3_NAME}-MEMCOMP-R12"
           elif [ "${{ inputs.xiaomi17_lz4p_default }}" = true ]; then
             AK3_NAME="${AK3_NAME}-LZ4P-default"
           elif [ "${{ inputs.xiaomi17_lz4p_crypto }}" = true ]; then
@@ -2244,17 +2244,17 @@ jobs:
           git apply --reverse --check "$patch"
           sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/nova-lz4p-r10-dynamic.sha256"
 
-      - name: Apply Nihilys R11-v2 memcomp co-design (dual-watermark Direct rescue, lockless cold recomp, SHUF4)
+      - name: Apply Nihilys R12 polish (FG huge-class ZSTD-L1 rescue + fixed-length SHUF4)
         if: env.NIHILYS_MEMCOMP == 'true'
         working-directory: ${{ env.KERNEL_ROOT }}/common
         run: |
           set -eu
-          patch="$GITHUB_WORKSPACE/data/xiaomi17/memcomp-r11-v2-codesign.patch"
-          echo "9764711d9c139b19b8a020ea048b28d692b5c25289504686e8f5da3db52e17de  $patch" | sha256sum -c -
+          patch="$GITHUB_WORKSPACE/data/xiaomi17/nova-lz4p-r12-polish.patch"
+          echo "2bfffa2434679b8e56966111a43baf5ae3eb6d6a5ddc4d79c469692062de369f  $patch" | sha256sum -c -
           git apply --check --whitespace=error "$patch"
           git apply --whitespace=error "$patch"
           git apply --reverse --check "$patch"
-          sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/memcomp-r11-v2-codesign.sha256"
+          sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/nova-lz4p-r12-polish.sha256"
 
       - name: 编译内核
         id: compile_kernel
@@ -2510,7 +2510,7 @@ jobs:
                       grep -Fx '# CONFIG_ZRAM is not set' "$LOG_DIR/standby-effective.config" || exit 1
                       grep -Fx '# CONFIG_ZSWAP is not set' "$LOG_DIR/standby-effective.config" || exit 1
                       grep -Fx 'CONFIG_MEMCOMP_DEFAULT_COMPRESSOR="lz4p"' "$LOG_DIR/standby-effective.config" || exit 1
-                      for marker in memcomp_batch_enabled memcomp_batch_stats committed_copied_pages codec_mode r10_stats parallel_bypass_batches c1_stats direct_fast_enable cold_recomp_enable recomp_avail_pct direct_huge_rescued; do
+                      for marker in memcomp_batch_enabled memcomp_batch_stats committed_copied_pages codec_mode r10_stats parallel_bypass_batches r12_polish direct_huge_rescued; do
                         LC_ALL=C grep -aFq "$marker" "$IMAGE" || exit 1
                       done
                     else
@@ -2767,7 +2767,7 @@ jobs:
             build-logs/memcomp-private-allocator.sha256
             build-logs/memcomp-r9v2-fixes.sha256
             build-logs/nova-lz4p-r10-dynamic.sha256
-            build-logs/memcomp-r11-v2-codesign.sha256
+            build-logs/nova-lz4p-r12-polish.sha256
             build-logs/xiaomi17-vip-patch.sha256
 
       - name: Collect existing module version intermediates

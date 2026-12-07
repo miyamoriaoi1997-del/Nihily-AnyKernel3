@@ -14,8 +14,6 @@ BATCH_ENABLED="Y"
 MEMCOMP_BATCH="Y"
 MEMCOMP_REPLACE_ZRAM="1"
 R10_CODEC_MODE="4"
-R11_C1_PROFILE="c1"
-R11_RECOMP_AVAIL_PCT="22"
 MEMCOMP_UFS_SWAP="0"
 MEMCOMP_UFS_SWAP_GB="8"
 MTHP_16K="always"
@@ -46,8 +44,6 @@ BATCH_ENABLED=Y
 MEMCOMP_BATCH=Y
 MEMCOMP_REPLACE_ZRAM=1
 R10_CODEC_MODE=4
-R11_C1_PROFILE=c1
-R11_RECOMP_AVAIL_PCT=22
 MEMCOMP_UFS_SWAP=0
 MEMCOMP_UFS_SWAP_GB=8
 MTHP_16K=always
@@ -80,7 +76,7 @@ fi
 # 仅读取白名单 KEY=VALUE，防止配置文件注入
 while IFS='=' read -r k v; do
   case "$k" in
-    PRESET|BATCH_ENABLED|MEMCOMP_BATCH|MEMCOMP_REPLACE_ZRAM|R10_CODEC_MODE|R11_C1_PROFILE|R11_RECOMP_AVAIL_PCT|MEMCOMP_UFS_SWAP|MEMCOMP_UFS_SWAP_GB|MTHP_16K|MTHP_32K|MTHP_64K|MTHP_2M|ZRAM_READ_AHEAD_KB|VM_PAGE_CLUSTER|MGLRU_ENABLE|MGLRU_MIN_TTL_MS|VMA_RA_BOUNDARY|VM_SWAPPINESS|MEMCG_APP_SWAP|MEMCG_FREEZE_SWAP|MEMCG_CRIT_SWAP|MEMCG_GAME_SWAP|VM_VFS_CACHE_PRESSURE|VM_WATERMARK_SCALE|VM_WATERMARK_BOOST|VM_DIRTY_WRITEBACK|VM_STAT_INTERVAL|SDA_SCHEDULER)
+    PRESET|BATCH_ENABLED|MEMCOMP_BATCH|MEMCOMP_REPLACE_ZRAM|R10_CODEC_MODE|MEMCOMP_UFS_SWAP|MEMCOMP_UFS_SWAP_GB|MTHP_16K|MTHP_32K|MTHP_64K|MTHP_2M|ZRAM_READ_AHEAD_KB|VM_PAGE_CLUSTER|MGLRU_ENABLE|MGLRU_MIN_TTL_MS|VMA_RA_BOUNDARY|VM_SWAPPINESS|MEMCG_APP_SWAP|MEMCG_FREEZE_SWAP|MEMCG_CRIT_SWAP|MEMCG_GAME_SWAP|VM_VFS_CACHE_PRESSURE|VM_WATERMARK_SCALE|VM_WATERMARK_BOOST|VM_DIRTY_WRITEBACK|VM_STAT_INTERVAL|SDA_SCHEDULER)
       v=$(printf '%s' "$v" | tr -cd 'A-Za-z0-9_-')
       [ -n "$v" ] && eval "$k=\$v"
       ;;
@@ -109,8 +105,6 @@ case "$BATCH_ENABLED" in Y|N) ;; *) BATCH_ENABLED="Y" ;; esac
 case "$MEMCOMP_BATCH" in Y|N) ;; *) MEMCOMP_BATCH="Y" ;; esac
 case "$MEMCOMP_REPLACE_ZRAM" in 0|1) ;; *) MEMCOMP_REPLACE_ZRAM="1" ;; esac
 R10_CODEC_MODE=$(clamp "$R10_CODEC_MODE" 0 4 4)
-case "$R11_C1_PROFILE" in c1|tier_b|r11v2|r101) ;; *) R11_C1_PROFILE="c1" ;; esac
-R11_RECOMP_AVAIL_PCT=$(clamp "$R11_RECOMP_AVAIL_PCT" 5 80 22)
 case "$MEMCOMP_UFS_SWAP" in 0|1) ;; *) MEMCOMP_UFS_SWAP="0" ;; esac
 MEMCOMP_UFS_SWAP_GB=$(clamp "$MEMCOMP_UFS_SWAP_GB" 1 64 8)
 MTHP_16K=$(check_thp "$MTHP_16K" "always")
@@ -162,21 +156,6 @@ if [ "$MC_PRESENT" = "1" ]; then
   write_node "$MEMCOMP_BATCH" /sys/module/lz4p_nova/parameters/memcomp_batch_enabled
   if [ -e /sys/module/lz4p_nova/parameters/codec_mode ]; then
     write_node "$R10_CODEC_MODE" /sys/module/lz4p_nova/parameters/codec_mode
-  fi
-  if [ -e /sys/kernel/mm/memcomp/direct_fast_enable ]; then
-    case "$R11_C1_PROFILE" in
-      r101)
-        write_node "0" /sys/kernel/mm/memcomp/direct_fast_enable
-        write_node "0" /sys/kernel/mm/memcomp/cold_recomp_enable
-        [ -e /sys/kernel/mm/memcomp/group16_enable ] && write_node "0" /sys/kernel/mm/memcomp/group16_enable
-        ;;
-      *)
-        write_node "1" /sys/kernel/mm/memcomp/direct_fast_enable
-        write_node "1" /sys/kernel/mm/memcomp/cold_recomp_enable
-        [ -e /sys/kernel/mm/memcomp/group16_enable ] && write_node "0" /sys/kernel/mm/memcomp/group16_enable
-        ;;
-    esac
-    write_node "$R11_RECOMP_AVAIL_PCT" /sys/kernel/mm/memcomp/recomp_avail_pct
   fi
   if [ "$MEMCOMP_REPLACE_ZRAM" = "1" ]; then
     # 彻底下线原厂 zram0，避免双重压缩与带真实 swap 下的 4.8x 尾延迟退化
@@ -367,17 +346,14 @@ if [ "$MC_PRESENT" = "1" ]; then
       *) R10_TAG="R10=全自动|" ;;
     esac
   fi
-  C1_TAG=""
-  if [ -r /sys/kernel/mm/memcomp/c1_stats ]; then
-    case "$R11_C1_PROFILE" in
-      r101) C1_TAG="R10.1|" ;;
-      *) C1_TAG="R11-v2|" ;;
-    esac
+  R12_TAG=""
+  if grep -q '^r12_polish 1$' /sys/module/lz4p_nova/parameters/r10_stats 2>/dev/null; then
+    R12_TAG="R12|"
   fi
   UFS_TAG="UFS回写=关"
   grep -q '/data/unencrypted/.nihilys_memcomp.swap' /proc/swaps 2>/dev/null && UFS_TAG="UFS回写=${MEMCOMP_UFS_SWAP_GB}G"
-  log "生效[MEMCOMP]: alg=$MC_ALG ${C1_TAG}${R10_TAG}mc_batch=$MC_B zram0=$Z_ACT $UFS_TAG thp64=$THP64 $LRU_TAG swap=${SWAP_G}/${SWAP_F} wsf=${VM_WATERMARK_SCALE} memcomp=${MC_ORIG_MB}MB->${MC_COMP_MB}MB(pool=${MC_POOL_MB}MB,${MC_RATIO}x)"
-  DESC="[✅ MEMCOMP(${C1_TAG}${R10_TAG}${MC_ALG}|${UFS_TAG}|UMMSv2零误杀) | ${LRU_TAG} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.6.1"
+  log "生效[MEMCOMP]: alg=$MC_ALG ${R12_TAG}${R10_TAG}mc_batch=$MC_B zram0=$Z_ACT $UFS_TAG thp64=$THP64 $LRU_TAG swap=${SWAP_G}/${SWAP_F} wsf=${VM_WATERMARK_SCALE} memcomp=${MC_ORIG_MB}MB->${MC_COMP_MB}MB(pool=${MC_POOL_MB}MB,${MC_RATIO}x)"
+  DESC="[✅ MEMCOMP(${R12_TAG}${R10_TAG}${MC_ALG}|${UFS_TAG}|UMMSv2零误杀) | ${LRU_TAG} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.7.0"
 else
   ALG=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' /sys/block/zram0/comp_algorithm 2>/dev/null)
   [ -z "$ALG" ] && ALG="unknown"
