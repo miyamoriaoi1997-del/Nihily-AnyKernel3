@@ -134,6 +134,18 @@
         </div>
       </div>
 
+      <div class="select-grid" id="row-c1-profile" style="display:none;">
+        <div class="sel-item" style="grid-column: 1 / -1;">
+          <label for="cfg-c1-profile">R11-C1 memcomp 深度协同挡位（同核热切 A/B）</label>
+          <select id="cfg-c1-profile">
+            <option value="c1" selected>完整 R11-C1 (推荐 · Direct快进LZ4P + 4锁省电冷重压 + 16K单对象共享)</option>
+            <option value="tier_b">档 B · 两阶段冷重压 (Direct快进LZ4P + 4K冷重压，关闭16K共享)</option>
+            <option value="r101">纯 R10.1 基线 (关闭 C1 协同，用于同环境 A/B 对比)</option>
+          </select>
+          <div class="row-d" id="c1-live-desc" style="margin-top:6px;">等待读取 R11-C1 真机协同探针…</div>
+        </div>
+      </div>
+
       <div class="row" id="row-mc-replace">
         <div>
           <div class="row-t">彻底取代 zram0（纯内存 MEMCOMP 模式）</div>

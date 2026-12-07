@@ -127,12 +127,17 @@
   function renderTelemetry(d, updateControls) {
     const mc = d.memcomp || { present: false };
     $("kernel-ver").textContent = `内核 ${d.kernel || "--"}`;
-    $("brand-badge").textContent = mc.r10_present ? "R10·MC" : (mc.present ? "R9·MC" : "R8");
+    $("brand-badge").textContent = mc.c1_present ? "R11·C1" : (mc.r10_present ? "R10·MC" : (mc.present ? "R9·MC" : "R8"));
     $("row-mc-batch").style.display = mc.present ? "" : "none";
     $("row-r10-mode").style.display = mc.r10_present ? "" : "none";
+    $("row-c1-profile").style.display = mc.c1_present ? "" : "none";
     $("row-mc-replace").style.display = mc.present ? "" : "none";
     $("row-mc-ufs").style.display = mc.present ? "" : "none";
     $("row-mc-ufs-size").style.display = mc.present ? "" : "none";
+    if (mc.c1_present) {
+      $("c1-live-desc").textContent =
+        `快路径驻留:${mc.c1_fast_pages}页 · 16K单对象:${mc.c1_g16_created}(整块换回${mc.c1_g16_batch}/单页${mc.c1_g16_single}) · 省电冷重压:4K=${mc.c1_rc_4k} / 16K=${mc.c1_rc_16k} (净省${mc.c1_rc_saved_mb}MB · 水位<${mc.c1_avail_pct}%唤醒)`;
+    }
     if (mc.r10_present) {
       const tierNames = ["轻载极速", "中载双模", "高压极限"];
       const tName = tierNames[mc.r10_tier] || "自动";
@@ -215,6 +220,11 @@
         if (mc.r10_present) {
           $("cfg-r10-mode").value = String(mc.r10_mode ?? 4);
         }
+        if (mc.c1_present) {
+          const prof = (!mc.c1_direct_fast && !mc.c1_cold_recomp && !mc.c1_group16)
+            ? "r101" : (mc.c1_group16 ? "c1" : "tier_b");
+          $("cfg-c1-profile").value = prof;
+        }
         $("cfg-mc-ufs").checked = Number(mc.ufs_swap_cfg || 0) === 1;
         const ufsGb = Math.max(1, Math.min(64, parseInt(mc.ufs_swap_gb, 10) || 8));
         $("cfg-mc-ufs-gb").value = String(ufsGb);
@@ -271,6 +281,7 @@
       `MEMCOMP_BATCH=${$("cfg-mc-batch").checked ? "Y" : "N"}`,
       `MEMCOMP_REPLACE_ZRAM=${$("cfg-mc-replace").checked ? "1" : "0"}`,
       `R10_CODEC_MODE=${$("cfg-r10-mode").value}`,
+      `R11_C1_PROFILE=${$("cfg-c1-profile").value}`,
       `MEMCOMP_UFS_SWAP=${$("cfg-mc-ufs").checked ? "1" : "0"}`,
       `MEMCOMP_UFS_SWAP_GB=${Math.max(1, Math.min(64, parseInt($("cfg-mc-ufs-gb").value, 10) || 8))}`,
       `MTHP_16K=${$("cfg-mthp16").value}`,

@@ -38,6 +38,27 @@ MC_UFS_ACTIVE=false; MC_UFS_TOT_MB=0; MC_UFS_USED_MB=0; MC_WB_PAYLOADS=0
 R10_PRESENT=false; R10_MODE=4; R10_TIER=0; R10_AVAIL_PCT=50
 R10_LZ_RAW=0; R10_LZ_XF=0; R10_Z_RAW=0; R10_Z_XF=0; R10_RESCUED=0; R10_SKIP=0
 R10_ENC_LZ_NS=0; R10_ENC_Z_NS=0; R10_DEC_LZ_NS=0; R10_DEC_Z_NS=0
+C1_PRESENT=false; C1_DF=1; C1_CR=1; C1_G16=1; C1_AVAIL=22; C1_FAST=0
+C1_G16_NEW=0; C1_G16_FB=0; C1_G16_BATCH=0; C1_G16_SINGLE=0
+C1_RC_4K=0; C1_RC_16K=0; C1_RC_SAVED_MB=0
+if [ -r /sys/kernel/mm/memcomp/c1_stats ]; then
+  C1_PRESENT=true
+  eval "$(awk '
+    $1=="direct_fast_enable"    { df=$2+0 }
+    $1=="cold_recomp_enable"    { cr=$2+0 }
+    $1=="group16_enable"        { g16=$2+0 }
+    $1=="recomp_avail_pct"      { av=$2+0 }
+    $1=="fast_pages"            { fp=$2+0 }
+    $1=="group16_created"       { gn=$2+0 }
+    $1=="group16_fallback"      { gf=$2+0 }
+    $1=="group16_batch_loads"   { gb=$2+0 }
+    $1=="group16_single_loads"  { gs=$2+0 }
+    $1=="recomp_upgraded_4k"    { r4=$2+0 }
+    $1=="recomp_upgraded_16k"   { r16=$2+0 }
+    $1=="recomp_saved_bytes"    { rs=$2+0 }
+    END { printf "C1_DF=%d C1_CR=%d C1_G16=%d C1_AVAIL=%d C1_FAST=%.0f C1_G16_NEW=%.0f C1_G16_FB=%.0f C1_G16_BATCH=%.0f C1_G16_SINGLE=%.0f C1_RC_4K=%.0f C1_RC_16K=%.0f C1_RC_SAVED_MB=%.1f\n", df, cr, g16, av, fp, gn, gf, gb, gs, r4, r16, rs/1048576 }
+  ' /sys/kernel/mm/memcomp/c1_stats 2>/dev/null)"
+fi
 if [ -r /sys/module/lz4p_nova/parameters/r10_stats ]; then
   R10_PRESENT=true
   eval "$(awk '
@@ -220,7 +241,20 @@ cat <<EOF
     "r10_enc_lz_ns": $R10_ENC_LZ_NS,
     "r10_enc_z_ns": $R10_ENC_Z_NS,
     "r10_dec_lz_ns": $R10_DEC_LZ_NS,
-    "r10_dec_z_ns": $R10_DEC_Z_NS
+    "r10_dec_z_ns": $R10_DEC_Z_NS,
+    "c1_present": $C1_PRESENT,
+    "c1_direct_fast": $C1_DF,
+    "c1_cold_recomp": $C1_CR,
+    "c1_group16": $C1_G16,
+    "c1_avail_pct": $C1_AVAIL,
+    "c1_fast_pages": $C1_FAST,
+    "c1_g16_created": $C1_G16_NEW,
+    "c1_g16_fallback": $C1_G16_FB,
+    "c1_g16_batch": $C1_G16_BATCH,
+    "c1_g16_single": $C1_G16_SINGLE,
+    "c1_rc_4k": $C1_RC_4K,
+    "c1_rc_16k": $C1_RC_16K,
+    "c1_rc_saved_mb": $C1_RC_SAVED_MB
   },
   "zram": {
     "alg": "$(json_esc "$ALG")",

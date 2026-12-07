@@ -1,6 +1,6 @@
 id=nihilys_lz4p_retention
 name=Nihilys 满血 LZ4P / MEMCOMP 留存调优
-version=v2.5.3 (WebUI · R10.1 动态压缩 + HyperOS 4 UMMSv2 零误杀数学调优)
-versionCode=253
+version=v2.6.0 (WebUI · R11-C1 memcomp深度协同 + 16K共享 + 4锁省电冷重压 + UMMSv2零误杀)
+versionCode=260
 author=Nihilys
-description=适配 Xiaomi 17 (6.12.120 R8/R9-MC/R10/R10.1)：R10 动态融合压缩（3.4x+ 真机实测）、UMMSv2 15s 预算窗口 + 封死 selfcheck 连杀 + ANON 优先压缩、卸载 scene_swappiness 与 WebUI 可开关 UFS 回写。
+description=适配 Xiaomi 17 (6.12.120 R8~R11-C1)：Direct快进LZ4P + 闲时4锁省电冷重压 + 零改zsmalloc的16K单对象共享（同核三档热切）、UMMSv2 15s预算窗口零误杀、卸载scene_swappiness。

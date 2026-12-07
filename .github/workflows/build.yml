@@ -2244,6 +2244,18 @@ jobs:
           git apply --reverse --check "$patch"
           sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/nova-lz4p-r10-dynamic.sha256"
 
+      - name: Apply Nihilys R11-C1 memcomp co-design (Direct fast-path, power-aware cold recompressor, 16K group16)
+        if: env.NIHILYS_MEMCOMP == 'true'
+        working-directory: ${{ env.KERNEL_ROOT }}/common
+        run: |
+          set -eu
+          patch="$GITHUB_WORKSPACE/data/xiaomi17/memcomp-r11-c1-codesign.patch"
+          echo "50e101721ab76263de3ddfa2e3d0f1e937fc8d4ded3cb3946a66d1cdbc89c955  $patch" | sha256sum -c -
+          git apply --check --whitespace=error "$patch"
+          git apply --whitespace=error "$patch"
+          git apply --reverse --check "$patch"
+          sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/memcomp-r11-c1-codesign.sha256"
+
       - name: 编译内核
         id: compile_kernel
         env:
@@ -2498,7 +2510,7 @@ jobs:
                       grep -Fx '# CONFIG_ZRAM is not set' "$LOG_DIR/standby-effective.config" || exit 1
                       grep -Fx '# CONFIG_ZSWAP is not set' "$LOG_DIR/standby-effective.config" || exit 1
                       grep -Fx 'CONFIG_MEMCOMP_DEFAULT_COMPRESSOR="lz4p"' "$LOG_DIR/standby-effective.config" || exit 1
-                      for marker in memcomp_batch_enabled memcomp_batch_stats committed_copied_pages codec_mode r10_stats parallel_bypass_batches; do
+                      for marker in memcomp_batch_enabled memcomp_batch_stats committed_copied_pages codec_mode r10_stats parallel_bypass_batches c1_stats direct_fast_enable cold_recomp_enable group16_enable; do
                         LC_ALL=C grep -aFq "$marker" "$IMAGE" || exit 1
                       done
                     else
@@ -2755,6 +2767,7 @@ jobs:
             build-logs/memcomp-private-allocator.sha256
             build-logs/memcomp-r9v2-fixes.sha256
             build-logs/nova-lz4p-r10-dynamic.sha256
+            build-logs/memcomp-r11-c1-codesign.sha256
             build-logs/xiaomi17-vip-patch.sha256
 
       - name: Collect existing module version intermediates
