@@ -35,12 +35,11 @@ MC_BATCH="N"
 MC_ORIG_MB=0; MC_COMP_MB=0; MC_POOL_MB=0; MC_RATIO=0; MC_POOL_EFF=0
 MC_ELIG=0; MC_STARTED=0; MC_ENC=0; MC_COPIED=0; MC_COMMIT=0; MC_FB=0; MC_WALL_NS=0
 MC_UFS_ACTIVE=false; MC_UFS_TOT_MB=0; MC_UFS_USED_MB=0; MC_WB_PAYLOADS=0
-R10_PRESENT=false; R12_POLISH=false; R10_MODE=4; R10_TIER=0; R10_AVAIL_PCT=50
-R10_LZ_RAW=0; R10_LZ_XF=0; R10_Z_RAW=0; R10_Z_XF=0; R10_RESCUED=0; R10_D_RESCUED=0; R10_SKIP=0
+R10_PRESENT=false; R10_MODE=4; R10_TIER=0; R10_AVAIL_PCT=50
+R10_LZ_RAW=0; R10_LZ_XF=0; R10_Z_RAW=0; R10_Z_XF=0; R10_RESCUED=0; R10_SKIP=0
 R10_ENC_LZ_NS=0; R10_ENC_Z_NS=0; R10_DEC_LZ_NS=0; R10_DEC_Z_NS=0
 if [ -r /sys/module/lz4p_nova/parameters/r10_stats ]; then
   R10_PRESENT=true
-  grep -q '^r12_polish 1$' /sys/module/lz4p_nova/parameters/r10_stats 2>/dev/null && R12_POLISH=true
   eval "$(awk '
     $1=="mode"                 { m=$2+0 }
     $1=="auto_tier"            { t=$2+0 }
@@ -50,13 +49,12 @@ if [ -r /sys/module/lz4p_nova/parameters/r10_stats ]; then
     $1=="zstd_raw_pages"       { zr=$2+0 }
     $1=="zstd_xform_pages"     { zx=$2+0 }
     $1=="huge_rescued_pages"   { hr=$2+0 }
-    $1=="direct_huge_rescued"  { dr=$2+0 }
     $1=="high_entropy_skips"   { hs=$2+0 }
     $1=="enc_lz4p_avg_ns"      { el=$2+0 }
     $1=="enc_zstd_avg_ns"      { ez=$2+0 }
     $1=="dec_lz4p_avg_ns"      { dl=$2+0 }
     $1=="dec_zstd_avg_ns"      { dz=$2+0 }
-    END { printf "R10_MODE=%d R10_TIER=%d R10_AVAIL_PCT=%d R10_LZ_RAW=%.0f R10_LZ_XF=%.0f R10_Z_RAW=%.0f R10_Z_XF=%.0f R10_RESCUED=%.0f R10_D_RESCUED=%.0f R10_SKIP=%.0f R10_ENC_LZ_NS=%.0f R10_ENC_Z_NS=%.0f R10_DEC_LZ_NS=%.0f R10_DEC_Z_NS=%.0f\n", m, t, ap, lr, lx, zr, zx, hr, dr, hs, el, ez, dl, dz }
+    END { printf "R10_MODE=%d R10_TIER=%d R10_AVAIL_PCT=%d R10_LZ_RAW=%.0f R10_LZ_XF=%.0f R10_Z_RAW=%.0f R10_Z_XF=%.0f R10_RESCUED=%.0f R10_SKIP=%.0f R10_ENC_LZ_NS=%.0f R10_ENC_Z_NS=%.0f R10_DEC_LZ_NS=%.0f R10_DEC_Z_NS=%.0f\n", m, t, ap, lr, lx, zr, zx, hr, hs, el, ez, dl, dz }
   ' /sys/module/lz4p_nova/parameters/r10_stats 2>/dev/null)"
 fi
 ZRAM_ACTIVE=false
@@ -218,8 +216,6 @@ cat <<EOF
     "r10_z_raw": $R10_Z_RAW,
     "r10_z_xf": $R10_Z_XF,
     "r10_rescued": $R10_RESCUED,
-    "r12_polish": $R12_POLISH,
-    "r10_d_rescued": $R10_D_RESCUED,
     "r10_skip": $R10_SKIP,
     "r10_enc_lz_ns": $R10_ENC_LZ_NS,
     "r10_enc_z_ns": $R10_ENC_Z_NS,

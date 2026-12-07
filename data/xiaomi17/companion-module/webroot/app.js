@@ -127,7 +127,7 @@
   function renderTelemetry(d, updateControls) {
     const mc = d.memcomp || { present: false };
     $("kernel-ver").textContent = `内核 ${d.kernel || "--"}`;
-    $("brand-badge").textContent = mc.r12_polish ? "R12·MC" : (mc.r10_present ? "R10·MC" : (mc.present ? "R9·MC" : "R8"));
+    $("brand-badge").textContent = mc.r10_present ? "R10·MC" : (mc.present ? "R9·MC" : "R8");
     $("row-mc-batch").style.display = mc.present ? "" : "none";
     $("row-r10-mode").style.display = mc.r10_present ? "" : "none";
     $("row-mc-replace").style.display = mc.present ? "" : "none";
@@ -143,9 +143,8 @@
       const encZ = ((mc.r10_enc_z_ns || 0) / 1000.0).toFixed(1);
       const decLz = ((mc.r10_dec_lz_ns || 0) / 1000.0).toFixed(1);
       const decZ = ((mc.r10_dec_z_ns || 0) / 1000.0).toFixed(1);
-      const fgStr = mc.r12_polish ? `(含前台${mc.r10_d_rescued || 0})` : "";
       $("r10-live-desc").textContent =
-        `自动挡位:${tName}(可用${mc.r10_avail_pct}%) · ZSTD占比:${zPct}% · 预变换:${xfPct}% · 救回大页:${mc.r10_rescued}${fgStr} · 编/解 LZ4P ${encLz}/${decLz}µs · ZSTD ${encZ}/${decZ}µs`;
+        `自动挡位:${tName}(可用${mc.r10_avail_pct}%) · ZSTD占比:${zPct}% · 预变换:${xfPct}% · 救回大页:${mc.r10_rescued} · 实测编/解 LZ4P ${encLz}/${decLz}µs · ZSTD ${encZ}/${decZ}µs`;
     }
     if (mc.present) {
       $("ufs-swap-desc").textContent = mc.ufs_swap_active

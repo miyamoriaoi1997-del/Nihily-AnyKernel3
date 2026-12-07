@@ -1,21 +1,20 @@
 diff --git a/crypto/lz4p-crypto.c b/crypto/lz4p-crypto.c
-index 341a44a..4413b5f 100644
+index 341a44a..3fe850d 100644
 --- a/crypto/lz4p-crypto.c
 +++ b/crypto/lz4p-crypto.c
-@@ -1,27 +1,267 @@
+@@ -1,27 +1,293 @@
  // SPDX-License-Identifier: GPL-2.0-only
 -/* LZ4P synchronous compression for vendor ZRAM using crypto_comp. */
 +/*
-+ * Nihilys R10.1 全自动动态融合压缩引擎（Xiaomi 17 · 6.12.120 · MEMCOMP / ZRAM）
++ * Nihilys R10 全自动动态融合压缩引擎（Xiaomi 17 · 6.12.120 · MEMCOMP / ZRAM）
 + *
 + * 架构特性：
 + *   1. 1-Byte 自描述帧头（0xA0..0xA6, 0xAF），支持运行时免重启切换 5 种模式且旧页 100% 兼容无损解压；
 + *   2. 100% 单页独立无状态，零跨页引用，彻底杜绝跨页去重类算法的读回错页/零页风险；
 + *   3. 压缩/解压路径 100% 预分配 workspace、零动态分配、零睡眠、零锁（Atomic/preempt_disable 安全）；
 + *   4. 四维全自动无级变速（mode=4 默认）：前台高优/RT 线程永远锁死 6 us 极速 LZ4P-R10；
-+ *      后台回收按实时可用内存比例（>=40% 轻载批处理 / 25~40% 并发双模 / <25% 并发单遍 ZSTD）与 O(1) 页面结构采样
-+ *      动态融合 LZ4P-R10、ARM64 字节平面重排（Shuf4/Shuf8/ZeroMap8）与 ZSTD Level 1；
-+ *      中/高压后台自动绕开全局单锁 nova_mc_lock，解锁 memcomp 32 路全并发 comp_ctx 多核满速压缩。
++ *      后台回收按实时可用内存比例（>=35% 轻载 / 22~35% 双模 / <22% 极限压榨）与 O(1) 页面结构采样
++ *      动态融合 LZ4P-R10、ARM64 字节平面重排（Shuf4/Shuf8/ZeroMap8）与 ZSTD Level 1。
 + */
  #include <crypto/algapi.h>
 +#include <linux/atomic.h>
@@ -48,7 +47,7 @@ index 341a44a..4413b5f 100644
 +
 +/*
 + * 运行模式参数 (/sys/module/lz4p_nova/parameters/codec_mode)：
-+ *   0 = lz4p-r10  : 纯改良极速 LZ4P-R10（11-bit 16KiB L1d 哈希 + 32B margin）
++ *   0 = lz4p-r10  : 纯改良极速 LZ4P-R10（12-bit L1d 哈希 + 32B margin）
 + *   1 = neon-smart: 纯微秒级结构增强（O(1) 预测 + Shuf4/Shuf8/ZeroMap8 + LZ4P-R10，0 ZSTD）
 + *   2 = hybrid    : 固定双模平衡（<=1600B 走 LZ4P-R10，顽固页走 ZSTD-L1/预变换）
 + *   3 = zstd-max  : 固定极限压榨（后台全量 O(1) 预变换 + ZSTD-L1，高优前台仍保底 LZ4P-R10）
@@ -94,12 +93,12 @@ index 341a44a..4413b5f 100644
 +		else
 +			pct = 0;
 +
-+		if (pct >= 40U)
-+			tier = 0U;	/* 轻载宽裕：批处理纯 NEON + LZ4P-R10 */
-+		else if (pct >= 25U)
-+			tier = 1U;	/* 中度多开：32 路无锁并发双模平衡 */
++		if (pct >= 35U)
++			tier = 0U;	/* 轻载宽裕 */
++		else if (pct >= 22U)
++			tier = 1U;	/* 中度多开 */
 +		else
-+			tier = 2U;	/* 重度高压：32 路无锁并发单遍 ZSTD-L1 直通 */
++			tier = 2U;	/* 重度高压 */
 +
 +		WRITE_ONCE(nihilys_cached_avail_pct, pct);
 +		WRITE_ONCE(nihilys_cached_auto_tier, tier);
@@ -137,7 +136,6 @@ index 341a44a..4413b5f 100644
 +	R10_HIGH_ENTROPY_SKIPS,
 +	R10_DIRECT_FAST_PAGES,
 +	R10_HUGE_RESCUED_PAGES,
-+	R10_PARALLEL_BYPASS_BATCHES,
 +	R10_ENC_LZ4P_PAGES,
 +	R10_ENC_LZ4P_NS,
 +	R10_ENC_ZSTD_PAGES,
@@ -189,7 +187,6 @@ index 341a44a..4413b5f 100644
 +		"high_entropy_skips %lld\n"
 +		"direct_fast_pages %lld\n"
 +		"huge_rescued_pages %lld\n"
-+		"parallel_bypass_batches %lld\n"
 +		"enc_lz4p_pages %lld\n"
 +		"enc_lz4p_avg_ns %lld\n"
 +		"enc_zstd_pages %lld\n"
@@ -212,7 +209,6 @@ index 341a44a..4413b5f 100644
 +		(long long)atomic64_read(&nihilys_r10_stats[R10_HIGH_ENTROPY_SKIPS]),
 +		(long long)atomic64_read(&nihilys_r10_stats[R10_DIRECT_FAST_PAGES]),
 +		(long long)atomic64_read(&nihilys_r10_stats[R10_HUGE_RESCUED_PAGES]),
-+		(long long)atomic64_read(&nihilys_r10_stats[R10_PARALLEL_BYPASS_BATCHES]),
 +		(long long)elp, (long long)(elp > 0 ? eln / elp : 0),
 +		(long long)ezp, (long long)(ezp > 0 ? ezn / ezp : 0),
 +		(long long)dlp, (long long)(dlp > 0 ? dln / dlp : 0),
@@ -243,10 +239,15 @@ index 341a44a..4413b5f 100644
  	bool hash_is_vmalloc;
  };
  
-+/* 批处理路径专用轻量暂存缓冲（仅服务无 ZSTD 的纯 NEON 轻载/mode1 批处理，绝不在全局单锁内跑 ZSTD） */
++/* 批处理路径专用预分配 ZSTD 与暂存缓冲（受 nova_mc_lock 唯一串行保护） */
 +struct nihilys_batch_scratch {
 +	u8 *xform_buf;
 +	u8 *cand_buf;
++#if NIHILYS_R10_HAS_ZSTD
++	void *zstd_cws;
++	zstd_cctx *zstd_cctx;
++	zstd_parameters zstd_params;
++#endif
 +	bool ready;
 +};
 +
@@ -256,22 +257,47 @@ index 341a44a..4413b5f 100644
 +{
 +	nihilys_mc_scratch.xform_buf = kvzalloc(PAGE_SIZE, GFP_KERNEL);
 +	nihilys_mc_scratch.cand_buf = kvzalloc(NIHILYS_BATCH_SLOT_STRIDE, GFP_KERNEL);
-+	if (!nihilys_mc_scratch.xform_buf || !nihilys_mc_scratch.cand_buf) {
-+		kvfree(nihilys_mc_scratch.xform_buf);
-+		kvfree(nihilys_mc_scratch.cand_buf);
-+		nihilys_mc_scratch.xform_buf = NULL;
-+		nihilys_mc_scratch.cand_buf = NULL;
-+		nihilys_mc_scratch.ready = false;
-+		return -ENOMEM;
++	if (!nihilys_mc_scratch.xform_buf || !nihilys_mc_scratch.cand_buf)
++		goto err;
++
++#if NIHILYS_R10_HAS_ZSTD
++	{
++		size_t cws_sz;
++
++		nihilys_mc_scratch.zstd_params = zstd_get_params(1, PAGE_SIZE);
++		nihilys_mc_scratch.zstd_params.fParams.contentSizeFlag = 0;
++		nihilys_mc_scratch.zstd_params.fParams.checksumFlag = 0;
++		nihilys_mc_scratch.zstd_params.fParams.noDictIDFlag = 1;
++		cws_sz = zstd_cctx_workspace_bound(&nihilys_mc_scratch.zstd_params.cParams);
++		nihilys_mc_scratch.zstd_cws = kvzalloc(cws_sz, GFP_KERNEL);
++		if (!nihilys_mc_scratch.zstd_cws)
++			goto err;
++		nihilys_mc_scratch.zstd_cctx = zstd_init_cctx(nihilys_mc_scratch.zstd_cws, cws_sz);
++		if (!nihilys_mc_scratch.zstd_cctx)
++			goto err;
 +	}
++#endif
 +	nihilys_mc_scratch.ready = true;
 +	return 0;
++
++err:
++	kvfree(nihilys_mc_scratch.xform_buf);
++	kvfree(nihilys_mc_scratch.cand_buf);
++	nihilys_mc_scratch.xform_buf = NULL;
++	nihilys_mc_scratch.cand_buf = NULL;
++#if NIHILYS_R10_HAS_ZSTD
++	kvfree(nihilys_mc_scratch.zstd_cws);
++	nihilys_mc_scratch.zstd_cws = NULL;
++	nihilys_mc_scratch.zstd_cctx = NULL;
++#endif
++	nihilys_mc_scratch.ready = false;
++	return -ENOMEM;
 +}
 +
  static int lz4p_init(struct crypto_tfm *tfm)
  {
  	struct lz4p_ctx *ctx = crypto_tfm_ctx(tfm);
-@@ -38,15 +278,59 @@ static int lz4p_init(struct crypto_tfm *tfm)
+@@ -38,15 +304,59 @@ static int lz4p_init(struct crypto_tfm *tfm)
  	LZ4P_epoch_reset(ctx->hash_mem, &ctx->epoch_base);
  
  	ctx->fallback_mem = kvzalloc(LZ4P_MEM_COMPRESS, GFP_KERNEL);
@@ -338,7 +364,7 @@ index 341a44a..4413b5f 100644
  }
  
  static void lz4p_exit(struct crypto_tfm *tfm)
-@@ -58,11 +342,456 @@ static void lz4p_exit(struct crypto_tfm *tfm)
+@@ -58,11 +368,441 @@ static void lz4p_exit(struct crypto_tfm *tfm)
  	else
  		kfree(ctx->hash_mem);
  	kvfree(ctx->fallback_mem);
@@ -491,7 +517,6 @@ index 341a44a..4413b5f 100644
 +	unsigned int zstd_thresh = 1600U;
 +	unsigned int xform_thresh = 1400U;
 +	enum nihilys_page_class cls;
-+	bool strong_ptr = false;
 +	bool rescued = false;
 +	u64 t0;
 +
@@ -534,14 +559,14 @@ index 341a44a..4413b5f 100644
 +		}
 +	}
 +
-+	/* 2. 极限直通路径（tier 2 / mode 3 且尚未跑 LZ4P）：跳过冗余 LZ4P 直接 O(1) 分类 + 单遍 ZSTD-L1 */
++	/* 2. 极限直通路径（tier 2 / mode 3 且尚未跑 LZ4P）：跳过冗余 LZ4P 直接 O(1) 分类 + ZSTD-L1 */
 +#if NIHILYS_R10_HAS_ZSTD
 +	if (prefer_zstd_all && !lz4p_already_tried && zstd_cctx_p) {
 +		unsigned int zlen, xlen;
 +
-+		cls = nihilys_classify_page(src, &strong_ptr);
++		cls = nihilys_classify_page(src);
 +		if (cls == NIHILYS_CLS_HIGH_ENTROPY) {
-+			/* 真随机高熵页：仅用极速 LZ4P 快速确认，避免浪费 ZSTD CPU */
++			/* 真随机高熵页：仅用 6 us LZ4P 快速确认，避免浪费 ZSTD CPU */
 +			t0 = ktime_get_ns();
 +			best_len = nihilys_encode_lz4p_tagged(src, PAGE_SIZE,
 +							      NIHILYS_TAG_LZ4P_RAW,
@@ -555,18 +580,15 @@ index 341a44a..4413b5f 100644
 +			return best_len;
 +		}
 +
-+		/* 单遍 ZSTD-L1(Raw) */
++		/* 先跑 ZSTD-L1(Raw) */
 +		zlen = nihilys_encode_zstd_tagged(zstd_cctx_p, zstd_params_p,
 +						  src, PAGE_SIZE,
 +						  NIHILYS_TAG_ZSTD_RAW, dst);
 +		best_len = zlen;
 +
-+		/*
-+		 * R10.1 精准提速：仅对高置信度强指针页（eq8 > eq1+120）且 ZSTD(Raw) 仍 >1600B
-+		 * （或溢出）的少数顽固大页才补跑一次结构预变换 + ZSTD-L1，95% 页面严格单遍完成。
-+		 */
-+		if (xform_buf && cand_buf && strong_ptr &&
-+		    (best_len == 0U || best_len > 1600U)) {
++		/* 若命中 64-bit 指针/稀疏零字特征，再补跑结构预变换 + ZSTD-L1 取最优 */
++		if (xform_buf && cand_buf &&
++		    (cls == NIHILYS_CLS_ZMAP8 || cls == NIHILYS_CLS_SHUF8)) {
 +			u8 xtag = NIHILYS_TAG_ZSTD_SHUF8;
 +
 +			if (cls == NIHILYS_CLS_ZMAP8) {
@@ -583,11 +605,7 @@ index 341a44a..4413b5f 100644
 +			}
 +			zlen = nihilys_encode_zstd_tagged(zstd_cctx_p, zstd_params_p,
 +							  xform_buf, xlen, xtag, cand_buf);
-+			if (zlen > 0U && (best_len == 0U || zlen + 32U < best_len)) {
-+				if (best_len == 0U ||
-+				    (best_len >= NIHILYS_R10_HUGE_CLASS_HINT &&
-+				     zlen < NIHILYS_R10_HUGE_CLASS_HINT))
-+					r10_inc(R10_HUGE_RESCUED_PAGES);
++			if (zlen > 0U && (best_len == 0U || zlen + 16U < best_len)) {
 +				memcpy(dst, cand_buf, zlen);
 +				best_len = zlen;
 +			}
@@ -626,7 +644,7 @@ index 341a44a..4413b5f 100644
 +	}
 +
 +	/* 4. O(1) 页面特征分类 + 高熵早退 */
-+	cls = nihilys_classify_page(src, &strong_ptr);
++	cls = nihilys_classify_page(src);
 +	if (cls == NIHILYS_CLS_HIGH_ENTROPY && best_len == 0U) {
 +		r10_inc(R10_HIGH_ENTROPY_SKIPS);
 +		nihilys_account_final_tag(0U, 0U);
@@ -684,8 +702,7 @@ index 341a44a..4413b5f 100644
 +			best_len = zlen;
 +		}
 +
-+		if (xform_buf && strong_ptr &&
-+		    (best_len == 0U || best_len > 1600U)) {
++		if (xform_buf && (cls == NIHILYS_CLS_ZMAP8 || cls == NIHILYS_CLS_SHUF8)) {
 +			unsigned int xlen = PAGE_SIZE;
 +			u8 xtag = NIHILYS_TAG_ZSTD_SHUF8;
 +
@@ -702,7 +719,7 @@ index 341a44a..4413b5f 100644
 +			}
 +			zlen = nihilys_encode_zstd_tagged(zstd_cctx_p, zstd_params_p,
 +							  xform_buf, xlen, xtag, cand_buf);
-+			if (zlen > 0U && (best_len == 0U || zlen + 32U < best_len)) {
++			if (zlen > 0U && (best_len == 0U || zlen + 16U < best_len)) {
 +				if (best_len == 0U ||
 +				    (best_len >= NIHILYS_R10_HUGE_CLASS_HINT &&
 +				     zlen < NIHILYS_R10_HUGE_CLASS_HINT))
@@ -720,41 +737,35 @@ index 341a44a..4413b5f 100644
 +	return best_len;
 +}
 +
-+/*
-+ * R10.1 并发解锁核心：
-+ *   当后台处于需要 ZSTD 的挡位（mode 2/3 或 mode 4 && tier >= 1）且非高优前台线程时，
-+ *   直接让 mTHP 批处理绕开全局单锁 nova_mc_lock，交由 memcomp 自带的 32 路全并发 comp_ctx
-+ *   多核满速并行压缩（彻底消除 28.7% 批处理撞锁与 720 us 串行阻塞）。
-+ *   轻载/mode 0/mode 1/前台高优线程继续走纯 NEON 批量快路径（持锁 <90 us，零 ZSTD 阻塞）。
-+ */
-+bool nihilys_r10_batch_bypass_to_parallel(void)
++/* 判断批处理路径当前是否处于高压直通态（跳过冗余批量 LZ4P 直接 O(1) 分类 + ZSTD-L1） */
++bool nihilys_r10_should_skip_batch_lz4p(void)
 +{
 +#if NIHILYS_R10_HAS_ZSTD
 +	int mode = READ_ONCE(nihilys_codec_mode);
 +
++	if (!nihilys_mc_scratch.ready || !nihilys_mc_scratch.zstd_cctx)
++		return false;
 +	if (nihilys_is_fg_latency_critical())
 +		return false;
-+	if (mode == 2 || mode == 3) {
-+		r10_inc(R10_PARALLEL_BYPASS_BATCHES);
++	if (mode == 3)
 +		return true;
-+	}
-+	if (mode == 4 && nihilys_refresh_auto_tier(NULL) >= 1U) {
-+		r10_inc(R10_PARALLEL_BYPASS_BATCHES);
++	if (mode == 4 && nihilys_refresh_auto_tier(NULL) == 2U)
 +		return true;
-+	}
 +#endif
 +	return false;
 +}
 +
-+/* 供 R8 MEMCOMP mTHP 批处理路径调用：仅做轻载/纯 NEON 极速精修（绝不在全局单锁内调用 ZSTD） */
++/* 供 R8 MEMCOMP mTHP 批处理路径调用：在 nova_mc_lock 下对批处理页执行 R10 动态融合升级 */
 +void nihilys_r10_refine_batch(struct nova_batch_page *pages, unsigned int nr,
 +			      void *hash_mem, u32 *epoch_base, u8 *out_buf,
-+			      u64 lz_wall_ns)
++			      bool lz4p_done, u64 lz_wall_ns)
 +{
 +	unsigned int i;
 +
-+	r10_add(R10_ENC_LZ4P_NS, lz_wall_ns);
-+	r10_add(R10_ENC_LZ4P_PAGES, nr);
++	if (lz4p_done) {
++		r10_add(R10_ENC_LZ4P_NS, lz_wall_ns);
++		r10_add(R10_ENC_LZ4P_PAGES, nr);
++	}
 +
 +	if (!nihilys_mc_scratch.ready) {
 +		for (i = 0; i < nr; i++) {
@@ -767,20 +778,20 @@ index 341a44a..4413b5f 100644
 +
 +	for (i = 0; i < nr; i++) {
 +		u8 *dst_slot = out_buf + i * NIHILYS_BATCH_SLOT_STRIDE;
-+		unsigned int cur_len = (pages[i].dst && pages[i].len < PAGE_SIZE) ? pages[i].len : 0U;
++		unsigned int cur_len = (lz4p_done && pages[i].dst && pages[i].len < PAGE_SIZE) ? pages[i].len : 0U;
 +		unsigned int final_len;
 +
 +		if (!pages[i].src)
 +			continue;
 +
-+		/* 传入 zstd_cctx_p = NULL：批处理全局锁内绝不执行慢速 ZSTD，保证锁持有 <100 us */
 +		final_len = nihilys_r10_dynamic_page(
-+			pages[i].src, dst_slot, cur_len, true,
++			pages[i].src, dst_slot, cur_len, lz4p_done,
 +			hash_mem, epoch_base, NULL,
 +			nihilys_mc_scratch.xform_buf,
 +			nihilys_mc_scratch.cand_buf
 +#if NIHILYS_R10_HAS_ZSTD
-+			, NULL, NULL
++			, nihilys_mc_scratch.zstd_cctx,
++			&nihilys_mc_scratch.zstd_params
 +#endif
 +		);
 +
@@ -796,7 +807,7 @@ index 341a44a..4413b5f 100644
  
  static int lz4p_compress(struct crypto_tfm *tfm, const u8 *src,
  			 unsigned int slen, u8 *dst, unsigned int *dlen)
-@@ -77,43 +806,166 @@ static int lz4p_compress(struct crypto_tfm *tfm, const u8 *src,
+@@ -77,43 +817,166 @@ static int lz4p_compress(struct crypto_tfm *tfm, const u8 *src,
  	if (nova_lz4p_take(src, slen, dst, dlen))
  		return 0;
  
@@ -983,7 +994,7 @@ index 341a44a..4413b5f 100644
  }
  
  static struct crypto_alg lz4p_alg = {
-@@ -132,10 +984,12 @@ static struct crypto_alg lz4p_alg = {
+@@ -132,10 +995,12 @@ static struct crypto_alg lz4p_alg = {
  
  static int __init lz4p_crypto_init(void)
  {
@@ -995,7 +1006,7 @@ index 341a44a..4413b5f 100644
  
  MODULE_LICENSE("GPL");
 -MODULE_DESCRIPTION("Nova LZ4P Crypto API compression");
-+MODULE_DESCRIPTION("Nihilys R10.1 Lockless-Parallel Dynamic Fusion LZ4P+NEON+ZSTD Crypto API");
++MODULE_DESCRIPTION("Nihilys R10 Full-Auto Dynamic Fusion LZ4P+NEON+ZSTD Crypto API");
  MODULE_ALIAS_CRYPTO("lz4p");
 diff --git a/crypto/lz4p/lz4p-batch-encode.inc b/crypto/lz4p/lz4p-batch-encode.inc
 index 8803073..c436faa 100644
@@ -1042,7 +1053,7 @@ index 8803073..c436faa 100644
  			pages[i].dst = NULL;
  			pages[i].len = PAGE_SIZE;
 diff --git a/crypto/lz4p/lz4p-batch-submit.inc b/crypto/lz4p/lz4p-batch-submit.inc
-index 24ad989..d883c79 100644
+index 24ad989..e259efb 100644
 --- a/crypto/lz4p/lz4p-batch-submit.inc
 +++ b/crypto/lz4p/lz4p-batch-submit.inc
 @@ -10,11 +10,6 @@
@@ -1075,28 +1086,31 @@ index 24ad989..d883c79 100644
  static u8 nova_mc_hash[LZ4P_HASH_MEM_SIZE] __aligned(64);
  static u32 nova_mc_epoch_base;
  
-@@ -120,6 +115,9 @@ int nova_memcomp_begin(const u8 *src, unsigned int nr)
- 	if (!READ_ONCE(nova_mc_enabled) || PAGE_SIZE != 4096 || !src ||
- 	    nr < 2 || nr > ARRAY_SIZE(nova_mc_records))
- 		return -1;
-+	/* R10.1: 中/高压后台路径绕开全局单锁，直接交由 memcomp 32 路全并发 comp_ctx 多核并行 */
-+	if (nihilys_r10_batch_bypass_to_parallel())
-+		return -1;
- 	nova_memcomp_add(NOVA_MC_ELIGIBLE, 1);
- 	nova_memcomp_add(NOVA_MC_ELIGIBLE_PAGES, nr);
- 	if (!in_task() || !may_use_simd() || !mutex_trylock(&nova_mc_lock)) {
-@@ -135,6 +133,9 @@ int nova_memcomp_begin(const u8 *src, unsigned int nr)
+@@ -133,8 +128,20 @@ int nova_memcomp_begin(const u8 *src, unsigned int nr)
+ 	}
+ 	wall = ktime_get_ns();
  	cpu = task_sched_runtime(current);
- 	nova_encode_batch(nova_mc_records, nr, nova_mc_hash,
- 			  &nova_mc_epoch_base, nova_mc_bytes);
-+	nihilys_r10_refine_batch(nova_mc_records, nr, nova_mc_hash,
-+				 &nova_mc_epoch_base, nova_mc_bytes,
-+				 ktime_get_ns() - wall);
+-	nova_encode_batch(nova_mc_records, nr, nova_mc_hash,
+-			  &nova_mc_epoch_base, nova_mc_bytes);
++	if (nihilys_r10_should_skip_batch_lz4p()) {
++		nihilys_r10_refine_batch(nova_mc_records, nr, nova_mc_hash,
++					 &nova_mc_epoch_base, nova_mc_bytes,
++					 false, 0);
++	} else {
++		u64 lz_wall;
++
++		nova_encode_batch(nova_mc_records, nr, nova_mc_hash,
++				  &nova_mc_epoch_base, nova_mc_bytes);
++		lz_wall = ktime_get_ns() - wall;
++		nihilys_r10_refine_batch(nova_mc_records, nr, nova_mc_hash,
++					 &nova_mc_epoch_base, nova_mc_bytes,
++					 true, lz_wall);
++	}
  	atomic64_add(task_sched_runtime(current) - cpu, &nova_mc_stats[NOVA_MC_CPU]);
  	atomic64_add(ktime_get_ns() - wall, &nova_mc_stats[NOVA_MC_WALL]);
  	for (i = 0; i < nr; i++)
 diff --git a/crypto/lz4p/lz4p.h b/crypto/lz4p/lz4p.h
-index b4ba8d7..eb71968 100644
+index b4ba8d7..a38bf16 100644
 --- a/crypto/lz4p/lz4p.h
 +++ b/crypto/lz4p/lz4p.h
 @@ -6,16 +6,41 @@
@@ -1134,10 +1148,10 @@ index b4ba8d7..eb71968 100644
 +	unsigned int len;
 +};
 +
-+bool nihilys_r10_batch_bypass_to_parallel(void);
++bool nihilys_r10_should_skip_batch_lz4p(void);
 +void nihilys_r10_refine_batch(struct nova_batch_page *pages, unsigned int nr,
 +			      void *hash_mem, u32 *epoch_base, u8 *out_buf,
-+			      u64 lz_wall_ns);
++			      bool lz4p_done, u64 lz_wall_ns);
 +
  void LZ4P_epoch_reset(void *hash_mem, u32 *epoch_base);
  
@@ -1166,10 +1180,10 @@ index 37e9dcb..53b077d 100644
  
 diff --git a/crypto/lz4p/lz4p_r10_dynamic.h b/crypto/lz4p/lz4p_r10_dynamic.h
 new file mode 100644
-index 0000000..d815a7d
+index 0000000..a152d56
 --- /dev/null
 +++ b/crypto/lz4p/lz4p_r10_dynamic.h
-@@ -0,0 +1,268 @@
+@@ -0,0 +1,261 @@
 +/* SPDX-License-Identifier: GPL-2.0-only */
 +/*
 + * Nihilys R10 全自动动态融合压缩引擎 — O(1) 页面结构分类器与 100% 可逆单页预变换
@@ -1203,17 +1217,12 @@ index 0000000..d815a7d
 +/*
 + * O(1) 轻量采样分类器：均匀抽取 64 个 16B 窗口（共 1024B，ARM64 下耗时 ~0.15 us）
 + * 统计 8B 零字数、1B/4B/8B 步长字节相关性，用于无损引导预变换与高熵早退。
-+ * 若 strong_ptr != NULL，当页面满足高置信度 64-bit 指针特征（eq8 > eq1+120 且 eq8 >= eq4+20）时置 true，
-+ * 供 ZSTD 路径仅对极少数强指针大页触发二次预变换，消除 >95% 页面的无效二次 ZSTD 开销。
 + */
-+static inline enum nihilys_page_class nihilys_classify_page(const u8 *pg, bool *strong_ptr)
++static inline enum nihilys_page_class nihilys_classify_page(const u8 *pg)
 +{
 +	unsigned int blk, j;
 +	unsigned int zero8 = 0;
 +	unsigned int eq1 = 0, eq4 = 0, eq8 = 0;
-+
-+	if (strong_ptr)
-+		*strong_ptr = false;
 +
 +	for (blk = 0; blk < NIHILYS_R10_PAGE_SIZE; blk += 64U) {
 +		const u8 *p = pg + blk;
@@ -1241,8 +1250,6 @@ index 0000000..d815a7d
 +
 +	/* 64-bit 指针/结构体强特征 */
 +	if (eq8 > eq1 + 35U && eq8 >= eq4 + 10U) {
-+		if (strong_ptr && eq8 > eq1 + 120U && eq8 >= eq4 + 20U)
-+			*strong_ptr = true;
 +		if (zero8 >= 20U && zero8 <= 105U)
 +			return NIHILYS_CLS_ZMAP8;
 +		return NIHILYS_CLS_SHUF8;

@@ -346,14 +346,10 @@ if [ "$MC_PRESENT" = "1" ]; then
       *) R10_TAG="R10=全自动|" ;;
     esac
   fi
-  R12_TAG=""
-  if grep -q '^r12_polish 1$' /sys/module/lz4p_nova/parameters/r10_stats 2>/dev/null; then
-    R12_TAG="R12|"
-  fi
   UFS_TAG="UFS回写=关"
   grep -q '/data/unencrypted/.nihilys_memcomp.swap' /proc/swaps 2>/dev/null && UFS_TAG="UFS回写=${MEMCOMP_UFS_SWAP_GB}G"
-  log "生效[MEMCOMP]: alg=$MC_ALG ${R12_TAG}${R10_TAG}mc_batch=$MC_B zram0=$Z_ACT $UFS_TAG thp64=$THP64 $LRU_TAG swap=${SWAP_G}/${SWAP_F} wsf=${VM_WATERMARK_SCALE} memcomp=${MC_ORIG_MB}MB->${MC_COMP_MB}MB(pool=${MC_POOL_MB}MB,${MC_RATIO}x)"
-  DESC="[✅ MEMCOMP(${R12_TAG}${R10_TAG}${MC_ALG}|${UFS_TAG}|UMMSv2零误杀) | ${LRU_TAG} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.7.0"
+  log "生效[MEMCOMP]: alg=$MC_ALG ${R10_TAG}mc_batch=$MC_B zram0=$Z_ACT $UFS_TAG thp64=$THP64 $LRU_TAG swap=${SWAP_G}/${SWAP_F} wsf=${VM_WATERMARK_SCALE} memcomp=${MC_ORIG_MB}MB->${MC_COMP_MB}MB(pool=${MC_POOL_MB}MB,${MC_RATIO}x)"
+  DESC="[✅ MEMCOMP(${R10_TAG}${MC_ALG}|${UFS_TAG}|UMMSv2零误杀) | ${LRU_TAG} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.5.3"
 else
   ALG=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' /sys/block/zram0/comp_algorithm 2>/dev/null)
   [ -z "$ALG" ] && ALG="unknown"
