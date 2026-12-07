@@ -109,7 +109,7 @@ case "$BATCH_ENABLED" in Y|N) ;; *) BATCH_ENABLED="Y" ;; esac
 case "$MEMCOMP_BATCH" in Y|N) ;; *) MEMCOMP_BATCH="Y" ;; esac
 case "$MEMCOMP_REPLACE_ZRAM" in 0|1) ;; *) MEMCOMP_REPLACE_ZRAM="1" ;; esac
 R10_CODEC_MODE=$(clamp "$R10_CODEC_MODE" 0 4 4)
-case "$R11_C1_PROFILE" in c1|tier_b|r101) ;; *) R11_C1_PROFILE="c1" ;; esac
+case "$R11_C1_PROFILE" in c1|tier_b|r11v2|r101) ;; *) R11_C1_PROFILE="c1" ;; esac
 R11_RECOMP_AVAIL_PCT=$(clamp "$R11_RECOMP_AVAIL_PCT" 5 80 22)
 case "$MEMCOMP_UFS_SWAP" in 0|1) ;; *) MEMCOMP_UFS_SWAP="0" ;; esac
 MEMCOMP_UFS_SWAP_GB=$(clamp "$MEMCOMP_UFS_SWAP_GB" 1 64 8)
@@ -163,22 +163,17 @@ if [ "$MC_PRESENT" = "1" ]; then
   if [ -e /sys/module/lz4p_nova/parameters/codec_mode ]; then
     write_node "$R10_CODEC_MODE" /sys/module/lz4p_nova/parameters/codec_mode
   fi
-  if [ -e /sys/kernel/mm/memcomp/group16_enable ]; then
+  if [ -e /sys/kernel/mm/memcomp/direct_fast_enable ]; then
     case "$R11_C1_PROFILE" in
       r101)
         write_node "0" /sys/kernel/mm/memcomp/direct_fast_enable
         write_node "0" /sys/kernel/mm/memcomp/cold_recomp_enable
-        write_node "0" /sys/kernel/mm/memcomp/group16_enable
-        ;;
-      tier_b)
-        write_node "1" /sys/kernel/mm/memcomp/direct_fast_enable
-        write_node "1" /sys/kernel/mm/memcomp/cold_recomp_enable
-        write_node "0" /sys/kernel/mm/memcomp/group16_enable
+        [ -e /sys/kernel/mm/memcomp/group16_enable ] && write_node "0" /sys/kernel/mm/memcomp/group16_enable
         ;;
       *)
         write_node "1" /sys/kernel/mm/memcomp/direct_fast_enable
         write_node "1" /sys/kernel/mm/memcomp/cold_recomp_enable
-        write_node "1" /sys/kernel/mm/memcomp/group16_enable
+        [ -e /sys/kernel/mm/memcomp/group16_enable ] && write_node "0" /sys/kernel/mm/memcomp/group16_enable
         ;;
     esac
     write_node "$R11_RECOMP_AVAIL_PCT" /sys/kernel/mm/memcomp/recomp_avail_pct
@@ -376,14 +371,13 @@ if [ "$MC_PRESENT" = "1" ]; then
   if [ -r /sys/kernel/mm/memcomp/c1_stats ]; then
     case "$R11_C1_PROFILE" in
       r101) C1_TAG="R10.1|" ;;
-      tier_b) C1_TAG="R11-B|" ;;
-      *) C1_TAG="R11-C1|" ;;
+      *) C1_TAG="R11-v2|" ;;
     esac
   fi
   UFS_TAG="UFS回写=关"
   grep -q '/data/unencrypted/.nihilys_memcomp.swap' /proc/swaps 2>/dev/null && UFS_TAG="UFS回写=${MEMCOMP_UFS_SWAP_GB}G"
   log "生效[MEMCOMP]: alg=$MC_ALG ${C1_TAG}${R10_TAG}mc_batch=$MC_B zram0=$Z_ACT $UFS_TAG thp64=$THP64 $LRU_TAG swap=${SWAP_G}/${SWAP_F} wsf=${VM_WATERMARK_SCALE} memcomp=${MC_ORIG_MB}MB->${MC_COMP_MB}MB(pool=${MC_POOL_MB}MB,${MC_RATIO}x)"
-  DESC="[✅ MEMCOMP(${C1_TAG}${R10_TAG}${MC_ALG}|${UFS_TAG}|UMMSv2零误杀) | ${LRU_TAG} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.6.0"
+  DESC="[✅ MEMCOMP(${C1_TAG}${R10_TAG}${MC_ALG}|${UFS_TAG}|UMMSv2零误杀) | ${LRU_TAG} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.6.1"
 else
   ALG=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' /sys/block/zram0/comp_algorithm 2>/dev/null)
   [ -z "$ALG" ] && ALG="unknown"

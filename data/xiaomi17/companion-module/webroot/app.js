@@ -127,7 +127,7 @@
   function renderTelemetry(d, updateControls) {
     const mc = d.memcomp || { present: false };
     $("kernel-ver").textContent = `内核 ${d.kernel || "--"}`;
-    $("brand-badge").textContent = mc.c1_present ? "R11·C1" : (mc.r10_present ? "R10·MC" : (mc.present ? "R9·MC" : "R8"));
+    $("brand-badge").textContent = mc.c1_present ? "R11·v2" : (mc.r10_present ? "R10·MC" : (mc.present ? "R9·MC" : "R8"));
     $("row-mc-batch").style.display = mc.present ? "" : "none";
     $("row-r10-mode").style.display = mc.r10_present ? "" : "none";
     $("row-c1-profile").style.display = mc.c1_present ? "" : "none";
@@ -136,7 +136,7 @@
     $("row-mc-ufs-size").style.display = mc.present ? "" : "none";
     if (mc.c1_present) {
       $("c1-live-desc").textContent =
-        `快路径驻留:${mc.c1_fast_pages}页 · 16K单对象:${mc.c1_g16_created}(整块换回${mc.c1_g16_batch}/单页${mc.c1_g16_single}) · 省电冷重压:4K=${mc.c1_rc_4k} / 16K=${mc.c1_rc_16k} (净省${mc.c1_rc_saved_mb}MB · 水位<${mc.c1_avail_pct}%唤醒)`;
+        `待重压快页:${mc.c1_fast_pages}页 · Direct救回:${mc.r10_d_rescued || 0}页 · 高速冷重压:${mc.c1_rc_4k}页(净省${mc.c1_rc_saved_mb}MB · 跳过热页${mc.c1_rc_hot} · 水位<${mc.c1_avail_pct}%唤醒)`;
     }
     if (mc.r10_present) {
       const tierNames = ["轻载极速", "中载双模", "高压极限"];
@@ -221,8 +221,7 @@
           $("cfg-r10-mode").value = String(mc.r10_mode ?? 4);
         }
         if (mc.c1_present) {
-          const prof = (!mc.c1_direct_fast && !mc.c1_cold_recomp && !mc.c1_group16)
-            ? "r101" : (mc.c1_group16 ? "c1" : "tier_b");
+          const prof = (!mc.c1_direct_fast && !mc.c1_cold_recomp) ? "r101" : "c1";
           $("cfg-c1-profile").value = prof;
         }
         $("cfg-mc-ufs").checked = Number(mc.ufs_swap_cfg || 0) === 1;
