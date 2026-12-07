@@ -16,17 +16,17 @@ persist.sys.umms.selfcheck_interval_ms=3000
 persist.sys.umms.pressure_cooldown_ms=4000
 persist.sys.umms.launch_dequeue_cooldown_ms=1000
 
-# 降低 UMMSv2 空闲内存下限（配合内核 watermark_scale_factor=100 实现 kswapd 永远先于 UMMS 压缩）
-persist.sys.umms.high_floor=131072
-persist.sys.umms.low_floor=98304
+# 降低 UMMSv2 空闲内存下限（配合内核 watermark_scale_factor=25，将 UMMS target 从 131MB 降至 ~95MB，消除 SwapTotal=0 下 2~32MB 微小缺口误杀）
+persist.sys.umms.high_floor=65536
+persist.sys.umms.low_floor=49152
 
-# 降低文件缓存保底（1.25G / 1.38G / 1.56G），打破原厂 70% 内存占用天花板
-persist.sys.umms.file_extreme_kb=1310720
-persist.sys.umms.file_health_kb=1441792
-persist.sys.umms.file_comfort_kb=1638400
+# 放宽文件缓存保底（1.00G / 1.125G / 1.25G），在纯 16GB RAM 下给予 UMMS 充足的文件异步回收余量，防止抢杀后台
+persist.sys.umms.file_extreme_kb=1048576
+persist.sys.umms.file_health_kb=1179648
+persist.sys.umms.file_comfort_kb=1310720
 
 # 提高 PSI 触发门槛 & 800MB 启动缺口内且内存健康时不提前杀后台
-persist.sys.umms.minadj.psi.l1=10
+persist.sys.umms.minadj.psi.l1=20
 persist.sys.umms.launch_good_max_deficit_kb=819200
 
 # 关闭与内存压力无关的大堆内存后台强杀

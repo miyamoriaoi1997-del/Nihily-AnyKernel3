@@ -1049,7 +1049,7 @@ jobs:
             AK3_NAME="${AK3_NAME}-UFS-UNMAP-experimental"
           fi
           if [[ "$NIHILYS_MEMCOMP" = true ]]; then
-            AK3_NAME="${AK3_NAME}-MEMCOMP-R10-DYNAMIC"
+            AK3_NAME="${AK3_NAME}-MEMCOMP-R10.1-DYNAMIC"
           elif [ "${{ inputs.xiaomi17_lz4p_default }}" = true ]; then
             AK3_NAME="${AK3_NAME}-LZ4P-default"
           elif [ "${{ inputs.xiaomi17_lz4p_crypto }}" = true ]; then
@@ -2232,13 +2232,13 @@ jobs:
           git apply --reverse --check "$patch"
           sha256sum "$patch" > "$GITHUB_WORKSPACE/build-logs/memcomp-r9v2-fixes.sha256"
 
-      - name: Apply Nihilys R10 full-auto dynamic fusion codec
+      - name: Apply Nihilys R10.1 lockless-parallel dynamic fusion codec
         if: env.NIHILYS_MEMCOMP == 'true'
         working-directory: ${{ env.KERNEL_ROOT }}/common
         run: |
           set -eu
           patch="$GITHUB_WORKSPACE/data/xiaomi17/nova-lz4p-r10-dynamic.patch"
-          echo "67acf34ac7b664ac2cdb7a64e336b2545697203b406da9d4836deb154c782b0e  $patch" | sha256sum -c -
+          echo "0a1deb0c2abc15b78fbe83c1d4d5ea52d3ae7dfb972c1763fbd5ebf96c44bdc5  $patch" | sha256sum -c -
           git apply --check --whitespace=error "$patch"
           git apply --whitespace=error "$patch"
           git apply --reverse --check "$patch"
@@ -2498,7 +2498,7 @@ jobs:
                       grep -Fx '# CONFIG_ZRAM is not set' "$LOG_DIR/standby-effective.config" || exit 1
                       grep -Fx '# CONFIG_ZSWAP is not set' "$LOG_DIR/standby-effective.config" || exit 1
                       grep -Fx 'CONFIG_MEMCOMP_DEFAULT_COMPRESSOR="lz4p"' "$LOG_DIR/standby-effective.config" || exit 1
-                      for marker in memcomp_batch_enabled memcomp_batch_stats committed_copied_pages codec_mode r10_stats; do
+                      for marker in memcomp_batch_enabled memcomp_batch_stats committed_copied_pages codec_mode r10_stats parallel_bypass_batches; do
                         LC_ALL=C grep -aFq "$marker" "$IMAGE" || exit 1
                       done
                     else
