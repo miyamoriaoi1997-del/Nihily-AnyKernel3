@@ -1,4 +1,4 @@
-# Nihilys v2.8.2 HyperOS 4 UMMSv2 零误杀数学调优配置
+# Nihilys v2.8.3 HyperOS 4 UMMSv2 零误杀数学调优配置
 # 基于 Xiaomi 17 (/system_ext/framework/miui-services.jar) 字节码级实证：
 # 1) determineReclaimTypes 公式为 (anon * 100 >= file * anon_over_file_prefer_pct)：
 #    原厂 100000 是故意禁用 ANON 回收，设为 100 才允许优先将匿名页压缩进 MEMCOMP；
@@ -11,8 +11,8 @@
 # 激活 ANON 优先压缩进 MEMCOMP（anon*100 >= file*100 即优先走 ANON）
 persist.sys.umms.anon_over_file_prefer_pct=100
 
-# 启动期预算时间窗 5 倍放大 + 冷/温/热启动虚高需求全面瘦身（消除 956ms 缩窗与 348MB 温启动误杀）
-persist.sys.umms.launch_time_scale=500
+# 启动期预算时间窗 8 倍放大 + 冷/温/热启动虚高需求全面瘦身（消除缩窗与温启动误杀）
+persist.sys.umms.launch_time_scale=800
 persist.sys.umms.launch_memory_scale=25
 persist.sys.umms.warm_launch_scale=25
 persist.sys.umms.hot_launch_scale=25
@@ -26,9 +26,9 @@ persist.sys.umms.pressure_cooldown_ms=5000
 persist.sys.umms.launch_dequeue_cooldown_ms=1000
 
 # 匹配无锁并行 MEMCOMP 真实回收吞吐（不再因原厂低速估计放弃回收直接杀后台）
-persist.sys.umms.anon_reclaim_speed=600
-persist.sys.umms.file_reclaim_speed=600
-persist.sys.umms.fast_file_reclaim_speed=800
+persist.sys.umms.anon_reclaim_speed=800
+persist.sys.umms.file_reclaim_speed=800
+persist.sys.umms.fast_file_reclaim_speed=1000
 
 # 彻底封死 umms_selfcheck（间隔 60s >> 15s 窗口，且 max_ticks=0）+ 关闭周期扫杀 + 开启 kswapd 补偿
 persist.sys.umms.selfcheck_interval_ms=60000
@@ -54,9 +54,10 @@ persist.sys.umms.launch_good_skip=true
 persist.sys.umms.launch_good_max_demand_kb=1572864
 persist.sys.umms.launch_good_max_deficit_kb=1572864
 
-# 水线保底与可回收估算空间下限（释放 >1.3GB 估算 ANON/FILE 异步回收额度）
-persist.sys.umms.high_floor=65536
-persist.sys.umms.low_floor=49152
+# 水线保底与可回收估算空间下限（防瞬时 Free 抖动砸穿 minAdj=730，同时由 wsf=35 与 lmkd 兜底）
+persist.sys.umms.high_floor=49152
+persist.sys.umms.low_floor=32768
+persist.sys.umms.min_floor=16384
 persist.sys.umms.anon_extreme_kb=524288
 persist.sys.umms.anon_health_kb=786432
 persist.sys.umms.file_extreme_kb=655360

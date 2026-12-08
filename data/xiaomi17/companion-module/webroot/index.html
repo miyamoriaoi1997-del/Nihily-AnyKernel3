@@ -103,12 +103,12 @@
         <button class="preset-btn" data-preset="retention">
           <span class="preset-icon">⚡</span>
           <strong>极限保活</strong>
-          <span>满血留存 · 并发不限</span>
+          <span>推荐满血 · 4路护栏</span>
         </button>
         <button class="preset-btn" data-preset="balanced">
           <span class="preset-icon">🌿</span>
           <strong>日常省电</strong>
-          <span>凉爽续航 · 4路护栏</span>
+          <span>凉爽续航 · 3路护栏</span>
         </button>
         <button class="preset-btn" data-preset="gaming">
           <span class="preset-icon">🎮</span>
@@ -139,11 +139,11 @@
 
       <div class="range-row" id="row-zstd-conc">
         <div class="range-head">
-          <span>后台 ZSTD 并发护栏（省电/护帧）</span>
-          <strong id="val-conc">不限</strong>
+          <span>后台 ZSTD 并发护栏（防 L3 踩踏 / 省电护帧）</span>
+          <strong id="val-conc">4 路</strong>
         </div>
-        <input type="range" id="cfg-conc" min="0" max="8" step="1" value="0" />
-        <div class="range-tip">0 为满血不限（极限留存推荐）；3~6 路限制后台 ZSTD 核数，为前台留核降发热更省电</div>
+        <input type="range" id="cfg-conc" min="0" max="8" step="1" value="4" />
+        <div class="range-tip">推荐 4 路（防 8 核并发踩踏 L3 缓存，零槽位冲突兼顾最高留存与省电）；3 路更省电，0 为不限</div>
       </div>
 
       <div class="row" id="row-mc-batch">

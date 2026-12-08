@@ -8,13 +8,13 @@ LOGFILE="$CFGDIR/status.log"
 PROPFILE="$MODDIR/module.prop"
 mkdir -p "$CFGDIR"
 
-# 默认推荐参数（v2.8.2 极限保活：配合 R10.2 动态融合引擎 + UMMSv2 深度防误杀调优）
+# 默认推荐参数（v2.8.3 黄金平衡：R10.2 动态融合引擎 + 4 路黄金并发护栏 + UMMSv2 深度防误杀）
 PRESET="retention"
 BATCH_ENABLED="N"
 MEMCOMP_BATCH="Y"
 MEMCOMP_REPLACE_ZRAM="1"
 R10_CODEC_MODE="4"
-R10_ZSTD_MAX_CONC="0"
+R10_ZSTD_MAX_CONC="4"
 MEMCOMP_UFS_SWAP="0"
 MEMCOMP_UFS_SWAP_GB="8"
 MTHP_16K="always"
@@ -45,7 +45,7 @@ BATCH_ENABLED=N
 MEMCOMP_BATCH=Y
 MEMCOMP_REPLACE_ZRAM=1
 R10_CODEC_MODE=4
-R10_ZSTD_MAX_CONC=0
+R10_ZSTD_MAX_CONC=4
 MEMCOMP_UFS_SWAP=0
 MEMCOMP_UFS_SWAP_GB=8
 MTHP_16K=always
@@ -107,7 +107,7 @@ case "$BATCH_ENABLED" in Y|N) ;; *) BATCH_ENABLED="Y" ;; esac
 case "$MEMCOMP_BATCH" in Y|N) ;; *) MEMCOMP_BATCH="Y" ;; esac
 case "$MEMCOMP_REPLACE_ZRAM" in 0|1) ;; *) MEMCOMP_REPLACE_ZRAM="1" ;; esac
 R10_CODEC_MODE=$(clamp "$R10_CODEC_MODE" 0 4 4)
-R10_ZSTD_MAX_CONC=$(clamp "$R10_ZSTD_MAX_CONC" 0 16 0)
+R10_ZSTD_MAX_CONC=$(clamp "$R10_ZSTD_MAX_CONC" 0 16 4)
 case "$MEMCOMP_UFS_SWAP" in 0|1) ;; *) MEMCOMP_UFS_SWAP="0" ;; esac
 MEMCOMP_UFS_SWAP_GB=$(clamp "$MEMCOMP_UFS_SWAP_GB" 1 64 8)
 MTHP_16K=$(check_thp "$MTHP_16K" "always")
@@ -360,7 +360,7 @@ if [ "$MC_PRESENT" = "1" ]; then
   UFS_TAG=""
   grep -q '/data/unencrypted/.nihilys_memcomp.swap' /proc/swaps 2>/dev/null && UFS_TAG="|UFS回写${MEMCOMP_UFS_SWAP_GB}G"
   log "生效[MEMCOMP]: engine=${R10_TAG}${CONC_TAG} mc_batch=$MC_B zram0=$Z_ACT ${UFS_TAG} thp64=$THP64 $LRU_TAG swap=${SWAP_G}/${SWAP_F} wsf=${VM_WATERMARK_SCALE} memcomp=${MC_ORIG_MB}MB->${MC_COMP_MB}MB(pool=${MC_POOL_MB}MB,${MC_RATIO}x)"
-  DESC="[✅ 动态融合(${R10_TAG}${CONC_TAG}${UFS_TAG}) | ${LRU_TAG} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.8.2"
+  DESC="[✅ 动态融合(${R10_TAG}${CONC_TAG}${UFS_TAG}) | ${LRU_TAG} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.8.3"
 else
   ALG=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' /sys/block/zram0/comp_algorithm 2>/dev/null)
   [ -z "$ALG" ] && ALG="unknown"
