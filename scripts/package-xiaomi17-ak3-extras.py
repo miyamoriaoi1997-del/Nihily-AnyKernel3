@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""将 Nihilys 专属 Banner、anykernel.sh 与 v2.3 WebUI 伴生模块打包并注入 AnyKernel3 目录。"""
+"""将 Nihilys 专属 Banner、anykernel.sh 与最新 WebUI 伴生模块打包并注入 AnyKernel3 目录。"""
 
 import argparse
 import hashlib
@@ -16,7 +16,7 @@ EXEC_FILES = {
     "uninstall.sh",
 }
 
-COMPANION_ZIP_NAME = "nihilys-xiaomi17-lz4p-retention-v2.3-webui.zip"
+COMPANION_ZIP_NAME = "nihilys-xiaomi17-dynamic-retention-v2.8.0-webui.zip"
 
 
 def package_companion_module(src_dir: str, out_zip: str) -> str:

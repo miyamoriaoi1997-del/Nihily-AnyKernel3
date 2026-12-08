@@ -2609,7 +2609,7 @@ jobs:
           python3 "$GITHUB_WORKSPACE/scripts/package-xiaomi17-ak3-extras.py" \
             --repo "$GITHUB_WORKSPACE" \
             --ak3 "$ANYKERNEL3" \
-            --out-module "$GITHUB_WORKSPACE/nihilys-xiaomi17-lz4p-retention-v2.3-webui.zip" \
+            --out-module "$GITHUB_WORKSPACE/nihilys-xiaomi17-dynamic-retention-v2.8.0-webui.zip" \
             --kernel-ver "${{ inputs.kernel_version }}.${{ env.NAME_SUBLEVEL }}"
           sh -n "$ANYKERNEL3/anykernel.sh"
 
