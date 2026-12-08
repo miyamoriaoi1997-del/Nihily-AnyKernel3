@@ -38,7 +38,7 @@ MC_UFS_ACTIVE=false; MC_UFS_TOT_MB=0; MC_UFS_USED_MB=0; MC_WB_PAYLOADS=0
 R10_PRESENT=false; R10_MODE=4; R10_TIER=0; R10_AVAIL_PCT=50
 R10_LZ_RAW=0; R10_LZ_XF=0; R10_Z_RAW=0; R10_Z_XF=0; R10_RESCUED=0; R10_SKIP=0
 R10_ENC_LZ_NS=0; R10_ENC_Z_NS=0; R10_DEC_LZ_NS=0; R10_DEC_Z_NS=0
-R10_PAR_BYPASS=0; R10_ZSTD_CONC=4; R10_ZSTD_THROT=0; R10_HAS_CONC=false
+R10_PAR_BYPASS=0; R10_ZSTD_CONC=0; R10_ZSTD_THROT=0; R10_FG_RESCUED=0; R10_HAS_CONC=false
 if [ -e /sys/module/lz4p_nova/parameters/zstd_max_conc ]; then
   R10_HAS_CONC=true
 fi
@@ -53,6 +53,7 @@ if [ -r /sys/module/lz4p_nova/parameters/r10_stats ]; then
     $1=="zstd_raw_pages"          { zr=$2+0 }
     $1=="zstd_xform_pages"        { zx=$2+0 }
     $1=="huge_rescued_pages"      { hr=$2+0 }
+    $1=="fg_huge_rescued"         { fr=$2+0 }
     $1=="high_entropy_skips"      { hs=$2+0 }
     $1=="parallel_bypass_batches" { pb=$2+0 }
     $1=="zstd_max_conc"           { zc=$2+0; has_zc=1 }
@@ -61,7 +62,7 @@ if [ -r /sys/module/lz4p_nova/parameters/r10_stats ]; then
     $1=="enc_zstd_avg_ns"         { ez=$2+0 }
     $1=="dec_lz4p_avg_ns"         { dl=$2+0 }
     $1=="dec_zstd_avg_ns"         { dz=$2+0 }
-    END { if (!has_zc) zc=4; printf "R10_MODE=%d R10_TIER=%d R10_AVAIL_PCT=%d R10_LZ_RAW=%.0f R10_LZ_XF=%.0f R10_Z_RAW=%.0f R10_Z_XF=%.0f R10_RESCUED=%.0f R10_SKIP=%.0f R10_PAR_BYPASS=%.0f R10_ZSTD_CONC=%d R10_ZSTD_THROT=%.0f R10_ENC_LZ_NS=%.0f R10_ENC_Z_NS=%.0f R10_DEC_LZ_NS=%.0f R10_DEC_Z_NS=%.0f\n", m, t, ap, lr, lx, zr, zx, hr, hs, pb, zc, zt, el, ez, dl, dz }
+    END { if (!has_zc) zc=0; printf "R10_MODE=%d R10_TIER=%d R10_AVAIL_PCT=%d R10_LZ_RAW=%.0f R10_LZ_XF=%.0f R10_Z_RAW=%.0f R10_Z_XF=%.0f R10_RESCUED=%.0f R10_FG_RESCUED=%.0f R10_SKIP=%.0f R10_PAR_BYPASS=%.0f R10_ZSTD_CONC=%d R10_ZSTD_THROT=%.0f R10_ENC_LZ_NS=%.0f R10_ENC_Z_NS=%.0f R10_DEC_LZ_NS=%.0f R10_DEC_Z_NS=%.0f\n", m, t, ap, lr, lx, zr, zx, hr, fr, hs, pb, zc, zt, el, ez, dl, dz }
   ' /sys/module/lz4p_nova/parameters/r10_stats 2>/dev/null)"
 fi
 ZRAM_ACTIVE=false
@@ -223,6 +224,7 @@ cat <<EOF
     "r10_z_raw": $R10_Z_RAW,
     "r10_z_xf": $R10_Z_XF,
     "r10_rescued": $R10_RESCUED,
+    "r10_fg_rescued": $R10_FG_RESCUED,
     "r10_skip": $R10_SKIP,
     "r10_enc_lz_ns": $R10_ENC_LZ_NS,
     "r10_enc_z_ns": $R10_ENC_Z_NS,

@@ -4,7 +4,7 @@
 ### AnyKernel setup
 # global properties
 properties() { '
-kernel.string=Nihilys 6.12.120 R10.2 (Xiaomi 17 · MEMCOMP Dynamic Fusion + WebUI v2.8.0)
+kernel.string=Nihilys 6.12.120 R10.2 (Xiaomi 17 · MEMCOMP Dynamic Fusion + WebUI v2.8.1)
 do.devicecheck=0
 do.modules=0
 do.systemless=0
@@ -78,7 +78,7 @@ install_companion_module() {
 
     ui_print " "
     ui_print "=========================================="
-    ui_print "  正在自动安装内置伴生调优模块 (WebUI v2.8.0 · R10.2 动态融合 + UMMSv2 零误杀)"
+    ui_print "  正在自动安装内置伴生调优模块 (WebUI v2.8.1 · R10.2 动态融合 + UMMSv2 零误杀)"
     ui_print "=========================================="
 
     # 路径 1：KernelSU / SukiSU-Nova 运行态正式安装（联动 NoMount 等元模块）
@@ -133,5 +133,5 @@ install_companion_module || true
 ui_print " "
 ui_print "Nihilys 6.12.120 R10.2 [动态融合引擎] (Xiaomi 17) 刷入完成！"
 ui_print "- 内核特性: MEMCOMP 无块设备压缩 + R10.2 动态融合(LZ4P/NEON/ZSTD-L1) + 并发护栏 + KPM + NoMount + BBG + SFI4 + BBR/FQ-CoDel"
-ui_print "- 伴生模块: WebUI v2.8.0（开机自动取代 zram0 + UMMSv2 零误杀调优 + 动态算法与并发护栏实时控制台）"
+ui_print "- 伴生模块: WebUI v2.8.1（开机自动取代 zram0 + UMMSv2 零误杀调优 + 动态算法与可选并发护栏控制台）"
 ui_print " "

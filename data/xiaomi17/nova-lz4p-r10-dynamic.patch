@@ -2,7 +2,7 @@ diff --git a/crypto/lz4p-crypto.c b/crypto/lz4p-crypto.c
 index 341a44a..4413b5f 100644
 --- a/crypto/lz4p-crypto.c
 +++ b/crypto/lz4p-crypto.c
-@@ -1,27 +1,316 @@
+@@ -1,27 +1,319 @@
  // SPDX-License-Identifier: GPL-2.0-only
 -/* LZ4P synchronous compression for vendor ZRAM using crypto_comp. */
 +/*
@@ -73,8 +73,8 @@ index 341a44a..4413b5f 100644
 +};
 +module_param_cb(codec_mode, &nihilys_mode_ops, &nihilys_codec_mode, 0644);
 +
-+/* R10.2: 后台无锁 ZSTD 软并发护栏（默认 4 路，0=不限；超限零等待退极速 LZ4P，防拉爆超大核高频） */
-+static int nihilys_zstd_max_conc = 4;
++/* R10.2: 后台无锁 ZSTD 软并发护栏（默认 0=满血不限；省电/游戏可热设 3~6 路，超限零等待退极速 LZ4P） */
++static int nihilys_zstd_max_conc = 0;
 +static atomic_t nihilys_zstd_active = ATOMIC_INIT(0);
 +
 +static int nihilys_zstd_max_conc_set(const char *val, const struct kernel_param *kp)
@@ -159,6 +159,7 @@ index 341a44a..4413b5f 100644
 +	R10_HIGH_ENTROPY_SKIPS,
 +	R10_DIRECT_FAST_PAGES,
 +	R10_HUGE_RESCUED_PAGES,
++	R10_FG_HUGE_RESCUED,
 +	R10_PARALLEL_BYPASS_BATCHES,
 +	R10_ZSTD_CONC_THROTTLED,
 +	R10_ENC_LZ4P_PAGES,
@@ -234,6 +235,7 @@ index 341a44a..4413b5f 100644
 +		"high_entropy_skips %lld\n"
 +		"direct_fast_pages %lld\n"
 +		"huge_rescued_pages %lld\n"
++		"fg_huge_rescued %lld\n"
 +		"parallel_bypass_batches %lld\n"
 +		"zstd_max_conc %d\n"
 +		"zstd_conc_throttled %lld\n"
@@ -259,6 +261,7 @@ index 341a44a..4413b5f 100644
 +		(long long)atomic64_read(&nihilys_r10_stats[R10_HIGH_ENTROPY_SKIPS]),
 +		(long long)atomic64_read(&nihilys_r10_stats[R10_DIRECT_FAST_PAGES]),
 +		(long long)atomic64_read(&nihilys_r10_stats[R10_HUGE_RESCUED_PAGES]),
++		(long long)atomic64_read(&nihilys_r10_stats[R10_FG_HUGE_RESCUED]),
 +		(long long)atomic64_read(&nihilys_r10_stats[R10_PARALLEL_BYPASS_BATCHES]),
 +		READ_ONCE(nihilys_zstd_max_conc),
 +		(long long)atomic64_read(&nihilys_r10_stats[R10_ZSTD_CONC_THROTTLED]),
@@ -320,7 +323,7 @@ index 341a44a..4413b5f 100644
  static int lz4p_init(struct crypto_tfm *tfm)
  {
  	struct lz4p_ctx *ctx = crypto_tfm_ctx(tfm);
-@@ -38,15 +327,59 @@ static int lz4p_init(struct crypto_tfm *tfm)
+@@ -38,15 +330,59 @@ static int lz4p_init(struct crypto_tfm *tfm)
  	LZ4P_epoch_reset(ctx->hash_mem, &ctx->epoch_base);
  
  	ctx->fallback_mem = kvzalloc(LZ4P_MEM_COMPRESS, GFP_KERNEL);
@@ -387,7 +390,7 @@ index 341a44a..4413b5f 100644
  }
  
  static void lz4p_exit(struct crypto_tfm *tfm)
-@@ -58,11 +391,488 @@ static void lz4p_exit(struct crypto_tfm *tfm)
+@@ -58,11 +394,490 @@ static void lz4p_exit(struct crypto_tfm *tfm)
  	else
  		kfree(ctx->hash_mem);
  	kvfree(ctx->fallback_mem);
@@ -667,13 +670,15 @@ index 341a44a..4413b5f 100644
 +		r10_inc(R10_ENC_LZ4P_PAGES);
 +	}
 +
-+	/* 若不启用二阶段，仅对前台落入 >=3625B 拒收区的极少数孤岛页做单遍 ZSTD-L1 救回（绝不跑 SHUF4） */
++	/* 若不启用二阶段，仅对前台落入 >=3625B 或溢出拒收区的非高熵孤岛页做单遍 ZSTD-L1 救回（绝不跑 SHUF4） */
 +	if (!try_neon_xform && !allow_zstd) {
 +#if NIHILYS_R10_HAS_ZSTD
 +		if (fg_crit && zstd_cctx_p && cand_buf &&
-+		    best_len >= NIHILYS_R10_HUGE_CLASS_HINT && best_len < PAGE_SIZE) {
++		    (best_len == 0U || best_len >= NIHILYS_R10_HUGE_CLASS_HINT)) {
 +			cls = nihilys_classify_page(src, NULL);
-+			if (cls != NIHILYS_CLS_HIGH_ENTROPY) {
++			if (cls == NIHILYS_CLS_HIGH_ENTROPY && best_len == 0U) {
++				r10_inc(R10_HIGH_ENTROPY_SKIPS);
++			} else if (cls != NIHILYS_CLS_HIGH_ENTROPY) {
 +				unsigned int zlen;
 +
 +				zlen = nihilys_encode_zstd_tagged(zstd_cctx_p, zstd_params_p,
@@ -683,6 +688,7 @@ index 341a44a..4413b5f 100644
 +					memcpy(dst, cand_buf, zlen);
 +					best_len = zlen;
 +					r10_inc(R10_HUGE_RESCUED_PAGES);
++					r10_inc(R10_FG_HUGE_RESCUED);
 +				}
 +			}
 +		}
@@ -813,8 +819,7 @@ index 341a44a..4413b5f 100644
 +#if NIHILYS_R10_HAS_ZSTD
 +	int mode = READ_ONCE(nihilys_codec_mode);
 +
-+	if (nihilys_is_fg_latency_critical())
-+		return false;
++	/* R10.2: 中/高压下前台线程同样绕开全局单锁，零锁竞争且拥有独立 zstd_cctx 执行 >=3625B 单遍救回 */
 +	if (mode == 2 || mode == 3) {
 +		r10_inc(R10_PARALLEL_BYPASS_BATCHES);
 +		return true;
@@ -877,7 +882,7 @@ index 341a44a..4413b5f 100644
  
  static int lz4p_compress(struct crypto_tfm *tfm, const u8 *src,
  			 unsigned int slen, u8 *dst, unsigned int *dlen)
-@@ -77,43 +887,166 @@ static int lz4p_compress(struct crypto_tfm *tfm, const u8 *src,
+@@ -77,43 +892,166 @@ static int lz4p_compress(struct crypto_tfm *tfm, const u8 *src,
  	if (nova_lz4p_take(src, slen, dst, dlen))
  		return 0;
  
@@ -1064,7 +1069,7 @@ index 341a44a..4413b5f 100644
  }
  
  static struct crypto_alg lz4p_alg = {
-@@ -132,10 +1065,12 @@ static struct crypto_alg lz4p_alg = {
+@@ -132,10 +1070,12 @@ static struct crypto_alg lz4p_alg = {
  
  static int __init lz4p_crypto_init(void)
  {

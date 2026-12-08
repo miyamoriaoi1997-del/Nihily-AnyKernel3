@@ -1,6 +1,6 @@
 id=nihilys_lz4p_retention
 name=Nihilys 动态融合压缩 · MEMCOMP 控制台
-version=v2.8.0 (WebUI · R10.2 动态融合引擎 + 并发护栏 + UMMSv2 零误杀调优)
-versionCode=280
+version=v2.8.1 (WebUI · R10.2 动态融合引擎 + 前台孤岛救回 + 可选省电并发护栏)
+versionCode=281
 author=Nihilys
-description=适配 Xiaomi 17 (6.12.120 R10.2 动态融合引擎)：全自动 LZ4P + NEON + ZSTD-L1 单遍融合压缩、4 路无锁并发护栏、UMMSv2 零误杀数学调优与精简高颜值 WebUI。
+description=适配 Xiaomi 17 (6.12.120 R10.2 动态融合引擎)：全自动 LZ4P + NEON + ZSTD-L1 无锁融合、前台 >=3625B 单遍救回、可选并发护栏与 UMMSv2 零误杀调优。

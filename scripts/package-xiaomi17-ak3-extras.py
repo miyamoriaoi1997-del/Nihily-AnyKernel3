@@ -16,7 +16,7 @@ EXEC_FILES = {
     "uninstall.sh",
 }
 
-COMPANION_ZIP_NAME = "nihilys-xiaomi17-dynamic-retention-v2.8.0-webui.zip"
+COMPANION_ZIP_NAME = "nihilys-xiaomi17-dynamic-retention-v2.8.1-webui.zip"
 
 
 def package_companion_module(src_dir: str, out_zip: str) -> str:

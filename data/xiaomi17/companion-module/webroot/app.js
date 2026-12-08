@@ -35,14 +35,14 @@
 
   const PRESETS = {
     retention: {
-      R10_CODEC_MODE: 4, R10_ZSTD_MAX_CONC: 4, MEMCOMP_BATCH: "Y",
+      R10_CODEC_MODE: 4, R10_ZSTD_MAX_CONC: 0, MEMCOMP_BATCH: "Y",
       MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 100,
       VM_SWAPPINESS: 200, MEMCG_APP_SWAP: 200, MEMCG_FREEZE_SWAP: 200,
       MEMCG_CRIT_SWAP: 160, MEMCG_GAME_SWAP: 120,
       VM_VFS_CACHE_PRESSURE: 80, VM_WATERMARK_SCALE: 35
     },
     balanced: {
-      R10_CODEC_MODE: 4, R10_ZSTD_MAX_CONC: 3, MEMCOMP_BATCH: "Y",
+      R10_CODEC_MODE: 4, R10_ZSTD_MAX_CONC: 4, MEMCOMP_BATCH: "Y",
       MGLRU_ENABLE: 1, MGLRU_MIN_TTL_MS: 300,
       VM_SWAPPINESS: 150, MEMCG_APP_SWAP: 150, MEMCG_FREEZE_SWAP: 180,
       MEMCG_CRIT_SWAP: 120, MEMCG_GAME_SWAP: 90,
@@ -194,9 +194,13 @@
         ? (Number(mc.r10_zstd_conc) === 0 ? "并发不限" : `${mc.r10_zstd_conc} 路护栏`)
         : "32 路无锁并行";
       $("stat-guard").textContent = concTxt;
-      $("stat-guard-sub").textContent = mc.r10_has_conc
-        ? `救回 ${fmtCount(mc.r10_rescued)} 页 · 限流 ${fmtCount(mc.r10_zstd_throt)} 次`
-        : `救回 ${fmtCount(mc.r10_rescued)} 页 · 并行 ${fmtCount(mc.r10_par_bypass)} 批`;
+      if (mc.r10_has_conc) {
+        const fgTxt = mc.r10_fg_rescued ? ` · 前台 ${fmtCount(mc.r10_fg_rescued)}` : "";
+        const thTxt = Number(mc.r10_zstd_conc) > 0 ? ` · 限流 ${fmtCount(mc.r10_zstd_throt)}` : "";
+        $("stat-guard-sub").textContent = `救回 ${fmtCount(mc.r10_rescued)} 页${fgTxt}${thTxt}`;
+      } else {
+        $("stat-guard-sub").textContent = `救回 ${fmtCount(mc.r10_rescued)} 页 · 并行 ${fmtCount(mc.r10_par_bypass)} 批`;
+      }
     } else if (mc.present) {
       $("hero-engine-name").textContent = `MEMCOMP 内存压缩引擎 (${mc.compressor || "lz4p"})`;
       $("hero-tier-pill").textContent = "标准模式";
@@ -246,7 +250,7 @@
       if (mc.present) {
         $("cfg-mc-batch").checked = mc.batch_enabled === "Y";
         if (mc.r10_present) $("cfg-r10-mode").value = String(mc.r10_mode ?? 4);
-        if (mc.r10_has_conc) $("cfg-conc").value = String(mc.r10_zstd_conc ?? 4);
+        if (mc.r10_has_conc) $("cfg-conc").value = String(mc.r10_zstd_conc ?? 0);
         $("cfg-mc-ufs").checked = Number(mc.ufs_swap_cfg || 0) === 1;
         $("cfg-mc-ufs-gb").value = String(Math.max(1, Math.min(64, parseInt(mc.ufs_swap_gb, 10) || 8)));
       }
