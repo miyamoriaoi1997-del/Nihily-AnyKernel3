@@ -8,7 +8,7 @@ LOGFILE="$CFGDIR/status.log"
 PROPFILE="$MODDIR/module.prop"
 mkdir -p "$CFGDIR"
 
-# 默认推荐参数（v2.8.1 极限保活：配合 R10.2 动态融合引擎 + UMMSv2 零误杀数学调优）
+# 默认推荐参数（v2.8.2 极限保活：配合 R10.2 动态融合引擎 + UMMSv2 深度防误杀调优）
 PRESET="retention"
 BATCH_ENABLED="N"
 MEMCOMP_BATCH="Y"
@@ -360,7 +360,7 @@ if [ "$MC_PRESENT" = "1" ]; then
   UFS_TAG=""
   grep -q '/data/unencrypted/.nihilys_memcomp.swap' /proc/swaps 2>/dev/null && UFS_TAG="|UFS回写${MEMCOMP_UFS_SWAP_GB}G"
   log "生效[MEMCOMP]: engine=${R10_TAG}${CONC_TAG} mc_batch=$MC_B zram0=$Z_ACT ${UFS_TAG} thp64=$THP64 $LRU_TAG swap=${SWAP_G}/${SWAP_F} wsf=${VM_WATERMARK_SCALE} memcomp=${MC_ORIG_MB}MB->${MC_COMP_MB}MB(pool=${MC_POOL_MB}MB,${MC_RATIO}x)"
-  DESC="[✅ 动态融合(${R10_TAG}${CONC_TAG}${UFS_TAG}) | ${LRU_TAG} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.8.1"
+  DESC="[✅ 动态融合(${R10_TAG}${CONC_TAG}${UFS_TAG}) | ${LRU_TAG} | ${MC_ORIG_MB}MB→${MC_COMP_MB}MB(${MC_RATIO}x)] WebUI v2.8.2"
 else
   ALG=$(sed -n 's/.*\[\([^]]*\)\].*/\1/p' /sys/block/zram0/comp_algorithm 2>/dev/null)
   [ -z "$ALG" ] && ALG="unknown"
