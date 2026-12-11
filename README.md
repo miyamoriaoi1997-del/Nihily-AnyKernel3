@@ -1,5 +1,45 @@
 <div align="center">
 
+# Nihilys 动态压缩算法实验性分支（R10.2 · MEMCOMP）
+
+**Nihilys Dynamic Compression Algorithm Experimental Branch (`Nihilys6.12.120-memcomp`)**
+
+![Branch](https://img.shields.io/badge/Branch-Nihilys%20R10.2--v2-E62626?style=flat-square)
+![Kernel](https://img.shields.io/badge/Android16%20GKI-6.12.120%20KMI%206-2563EB?style=flat-square)
+![Device](https://img.shields.io/badge/Device-Xiaomi%2017%20(pudding%20%C2%B7%20SM8850)-10B981?style=flat-square)
+![Status](https://img.shields.io/badge/Status-Experimental%20Archive-F59E0B?style=flat-square)
+
+</div>
+
+> [!NOTE]
+> 本分支为 **Nihilys 的动态压缩算法实验性分支（R10.2-v2）**，记录了面向 Xiaomi 17（SM8850 · Android 16 GKI `6.12.120` · KMI 6）自研动态融合压缩算法、MEMCOMP 私有压缩池及配套 WebUI 伴侣模块的实验实现与验证结果。
+
+---
+
+## 核心实验特性（R10.2-v2）
+
+| 模块 | 说明 |
+| :--- | :--- |
+| **动态融合压缩引擎（R10.2-v2）** | 自研 NEON 加速 **LZ4P** 极速路径 + 前台高熵难压页（`>= 3625 B`）无锁 **ZSTD-L1** 动态救援 + **SHUF4** 字节重排变换 + 4 路守卫式并发 ZSTD 护栏 |
+| **MEMCOMP 私有内存池（R9-MC）** | 独立私有传输层（`private-transport`）与私有分配器（`private-zs`）、Folio 批量压缩，完整保留 Android 16 KMI 6 ABI 兼容 |
+| **伴侣模块与 WebUI（`v2.8.3`）** | 配套可调参数控制面板，内置 4 路 ZSTD 守卫默认策略与 UMMSv2 低内存压力保活调优 |
+| **构建基线** | Android 16 GKI `6.12.120` LTS + SukiSU-Nova + SUSFS + KPM + NoMount + BBG |
+
+## 关键文件导航
+
+- **R10.2 动态融合压缩核心补丁**：[`data/xiaomi17/nova-lz4p-r10-dynamic.patch`](data/xiaomi17/nova-lz4p-r10-dynamic.patch)
+- **核心算法提交（R10.2-v2）**：[`7ff4e05277`](https://github.com/miyamoriaoi1997-del/Nihily-AnyKernel3/commit/7ff4e05277947bf42d6aae6d0778b1aa876cf2e6)
+- **伴侣模块与 WebUI 源码**：[`data/xiaomi17/companion-module/`](data/xiaomi17/companion-module/)
+- **AnyKernel3 刷写脚本**：[`data/xiaomi17/ak3/anykernel.sh`](data/xiaomi17/ak3/anykernel.sh)
+- **CI 构建工作流**：[`.github/workflows/build.yml`](.github/workflows/build.yml)
+
+---
+
+<details>
+<summary>展开查看上游 GKI KernelSU SUSFS 原构建模板说明</summary>
+
+<div align="center">
+
 # GKI KernelSU SUSFS
 
 **Automated GKI Kernel Builds | SukiSU-Nova / BakaSU / FinaSU + SUSFS Integration**
@@ -248,3 +288,5 @@ A commit is a hash string representing the state of a repository at a certain po
 # **🚨  请自行承担风险！**
 
 </div>
+
+</details>
